@@ -84,6 +84,7 @@ export async function connectConnector(c: Record<string, any>): Promise<Connecto
       password: c.password ? expand(String(c.password)) : undefined,
       schema: c.schema ? expand(String(c.schema)) : "public",
       ssl: c.ssl !== undefined ? expand(String(c.ssl)) : undefined,
+      sslRootCert: c.sslRootCert ? expand(String(c.sslRootCert)) : undefined,
       poolSize: Number(c.poolSize ?? 6),
     });
   if (type === "bigquery")

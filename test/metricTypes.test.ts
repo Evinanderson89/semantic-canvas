@@ -68,9 +68,10 @@ describe("metric types: SQL", () => {
     expect(sql).toContain("WITH __n AS (");
     expect(sql).toContain('SUM(fct_sales.amount) AS "__num"');
     expect(sql).toContain('COUNT(*) AS "__den"');
-    expect(sql).toContain('COALESCE(__n."country", __d."country") AS "country"');
-    expect(sql).toContain('CAST(__n."__num" AS DOUBLE) / NULLIF(__d."__den", 0) AS "sales_per_user"');
-    expect(sql).toContain("FULL OUTER JOIN __d ON __n.\"country\" IS NOT DISTINCT FROM __d.\"country\"");
+    expect(sql).toContain('CAST(MAX("__num") AS DOUBLE) / NULLIF(MAX("__den"), 0) AS "sales_per_user"');
+    expect(sql).toContain("FROM __n\nUNION ALL\nSELECT");
+    expect(sql).toContain('GROUP BY "country"');
+    expect(sql).not.toContain("FULL OUTER JOIN");
     expect(() => compileTile(model, conn, tile({ metrics: ["sales_per_user"], dimensions: ["dim_users.country"], where: [{ id: "f", field: "plan_id", source: "dimension", mode: "discrete", values: ["pro"] }] }) as any)).toThrow(/cannot be applied to both fct_sales and dim_users/);
   });
   it("keeps period-over-period columns for computed metrics", () => {

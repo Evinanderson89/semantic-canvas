@@ -27,6 +27,12 @@ export interface Connector {
    *  (e.g. a "month" bucket's last day), which `dateTrunc` alone can't give:
    *  it only rounds an existing date DOWN to a period's start. */
   dateAdd(unit: "day" | "month" | "year", expr: string, n: number): string;
+  /** A SQL string literal for a value that came from a request. Omitted means the standard form: single quotes, a quote doubled.
+   *  Dialects that read a backslash inside a literal as an escape (BigQuery, Snowflake) must supply their own, or a value
+   *  ending in a backslash swallows the closing quote and the rest of the value becomes SQL. */
+  stringLiteral?(value: string): string;
+  /** The dialect's 64-bit float type name for CAST; omitted means DOUBLE. */
+  floatType?: string;
   /** A UTC timestamp expression read in an IANA time zone, as a naive local timestamp; dates pass through unchanged. */
   toTimezone?(expr: string, timezone: string): string;
   /** What to put in FROM for a catalog table. */

@@ -6,6 +6,12 @@ import { issuesText } from "./issueText.ts";
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const GRAINS = new Set(["day", "week", "month", "quarter", "year"]);
 type PeriodEdge = { alias: string; ref: string; grain: string; owner: string; column: string };
+const EDGE_MIN = "__edge_min", EDGE_MAX = "__edge_max";
+/** CAST target for a division that must not truncate. */
+const floatType = (conn: Connector) => conn.floatType ?? "DOUBLE";
+/** A NULL carrying another relation's column type, for one branch of a UNION ALL. A bare NULL is typed by the first
+ *  branches that mention it, which on PostgreSQL makes a third branch's number clash with "text". */
+const typedNull = (relation: string, column: string) => `(SELECT ${column} FROM ${relation} WHERE 1 = 0)`;
 const RATIO_COVERAGE_COLUMNS = ["__ratio_coverage_issue", "__ratio_period", "__ratio_num_start", "__ratio_num_end", "__ratio_den_start", "__ratio_den_end"];
 
 function periodDimensionIssue(model: Model, owner: string, column: string, grain: string | null): string | null {
@@ -176,7 +182,7 @@ export function compileTile(model: Model, conn: Connector, tile: TileSpec, optio
       const col = (name: string) => q(physical.get(name)!.alias);
       const value = (m: Metric): string => {
         switch (metricType(m)) {
-          case "ratio": return `CAST(${col(m.numerator!)} AS DOUBLE) / NULLIF(${col(m.denominator!)}, 0)`;
+          case "ratio": return `CAST(${col(m.numerator!)} AS ${floatType(conn)}) / NULLIF(${col(m.denominator!)}, 0)`;
           case "derived": return m.expression.replace(/'(?:[^']|'')*'/g, (s) => s).replace(/(?<![A-Za-z0-9_."])([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_"]|\s*\()/g, (w) => (physical.has(w) ? col(w) : w));
           case "cumulative": {
             const others = groupCols.filter((c) => c !== timeAlias);
@@ -191,7 +197,7 @@ export function compileTile(model: Model, conn: Connector, tile: TileSpec, optio
           default: return col(m.name);
         }
       };
-      const cols = [...groupCols, ...tileMetrics.map((m) => `${value(m)} AS ${q(m.name)}`), ...(edge ? ['"__edge_min"', '"__edge_max"'] : [])];
+      const cols = [...groupCols, ...tileMetrics.map((m) => `${value(m)} AS ${q(m.name)}`), ...(edge ? [q(EDGE_MIN), q(EDGE_MAX)] : [])];
       sql = `SELECT ${cols.join(",\n       ")}\nFROM (\n${sql}\n) AS __grouped`;
     }
   }
@@ -247,7 +253,7 @@ function compileCore(model: Model, conn: Connector, tile: TileSpec, physical: { 
       edgeEnd = conn.dateAdd("day", conn.dateAdd(unit, edgeStart, count), -1);
     }
   }
-  const edgeSelect = edge ? [`MIN(${edgeStart}) AS "__edge_min"`, `MAX(${edgeEnd}) AS "__edge_max"`] : [];
+  const edgeSelect = edge ? [`MIN(${edgeStart}) AS ${q(EDGE_MIN)}`, `MAX(${edgeEnd}) AS ${q(EDGE_MAX)}`] : [];
 
   // ---- filters --------------------------------------------------------------
   // Security policies (rls:/gateway:) join directly onto FROM; ordinary
@@ -322,22 +328,19 @@ function compileCore(model: Model, conn: Connector, tile: TileSpec, physical: { 
         (groupCols.length ? `\n  GROUP BY ${groupExpressions.join(", ")}` : "");
       return `${name} AS (\n  ${body}\n)`;
     });
-    // Null dimension values represent the same cohort in every metric group.
-    const key = (col: string, owners: string[]) => owners.length === 1 ? `${owners[0]}.${col}` : `COALESCE(${owners.map((n) => `${n}.${col}`).join(", ")})`;
-    const join = groupCols.length
-      ? names.slice(1).map((n, i) => `\nFULL OUTER JOIN ${n} ON ${groupCols.map((c) => `${key(c, names.slice(0, i + 1))} IS NOT DISTINCT FROM ${n}.${c}`).join(" AND ")}`).join("")
-      : names.slice(1).map((n) => `\nCROSS JOIN ${n}`).join("");
-    const metricCols = metrics.map((m) => {
-      const owner = [...groups.values()].findIndex((ms) => ms.includes(m));
-      const a = q(aliasOf.get(m.name) ?? m.name);
-      return `${names[owner]}.${a} AS ${a}`;
+    // Recombine the groups by stacking them and grouping on the dimensions: GROUP BY treats NULL dimension values as
+    // one cohort, exactly as the groups themselves did. (A FULL OUTER JOIN on IS NOT DISTINCT FROM says the same thing
+    // but PostgreSQL and BigQuery refuse it.) Each group holds one row per key, so MAX picks that row's value.
+    const owners = [...groups.values()];
+    const alias = (m: Metric) => q(aliasOf.get(m.name) ?? m.name);
+    const branches = names.map((n, i) => {
+      const cols = metrics.map((m) => owners[i].includes(m) ? alias(m) : `${typedNull(names[owners.findIndex((ms) => ms.includes(m))], alias(m))} AS ${alias(m)}`);
+      return `SELECT ${[...groupCols, ...cols, ...(edge ? [q(EDGE_MIN), q(EDGE_MAX)] : [])].join(", ")} FROM ${n}`;
     });
-    const foldEdge = (col: string, op: "<=" | ">=") =>
-      names.map((n) => `${n}.${col}`).reduce((acc, cur) =>
-        `CASE WHEN ${acc} IS NULL THEN ${cur} WHEN ${cur} IS NULL OR ${acc} ${op} ${cur} THEN ${acc} ELSE ${cur} END`);
-    const edgeCols = edge ? [`${foldEdge('"__edge_min"', "<=")} AS "__edge_min"`, `${foldEdge('"__edge_max"', ">=")} AS "__edge_max"`] : [];
+    const edgeCols = edge ? [`MIN(${q(EDGE_MIN)}) AS ${q(EDGE_MIN)}`, `MAX(${q(EDGE_MAX)}) AS ${q(EDGE_MAX)}`] : [];
     sql = `WITH ${ctes.join(",\n")}\n` +
-      `SELECT ${[...groupCols.map((c) => `${key(c, names)} AS ${c}`), ...metricCols, ...edgeCols].join(", ")}\nFROM ${names[0]}${join}`;
+      `SELECT ${[...groupCols, ...metrics.map((m) => `MAX(${alias(m)}) AS ${alias(m)}`), ...edgeCols].join(", ")}\nFROM (\n${branches.join("\nUNION ALL\n")}\n) AS __groups` +
+      (groupCols.length ? `\nGROUP BY ${groupCols.join(", ")}` : "");
   }
   return { sql, groupCols, edge };
 }
@@ -370,21 +373,30 @@ function compileAcross(model: Model, conn: Connector, tile: TileSpec, ratio: Met
     const { grain, column } = parseDimension(dim);
     return { out: q(grain ? `${column}_${grain}` : column), n: n.groupCols[i], d: d.groupCols[i] };
   });
+  // The two sides are stacked and grouped on the dimensions (see compileCore): each contributes one row per key.
+  const covered = Boolean(n.edge && d.edge);
+  const NUM = q("__num"), DEN = q("__den"), NMIN = q("__n_min"), NMAX = q("__n_max"), DMIN = q("__d_min"), DMAX = q("__d_max");
   const coverageColumns: string[] = [];
   if (n.edge && d.edge) {
-    const start = `COALESCE(__n.${n.edge.alias}, __d.${d.edge.alias})`;
+    const start = dims[n.groupCols.indexOf(n.edge.alias)].out;
     const [unit, count] = periodUnit(n.edge.grain);
     const end = conn.dateAdd("day", conn.dateAdd(unit, start, count), -1);
-    const ns = 'CAST(__n."__edge_min" AS DATE)', ne = 'CAST(__n."__edge_max" AS DATE)';
-    const ds = 'CAST(__d."__edge_min" AS DATE)', de = 'CAST(__d."__edge_max" AS DATE)';
+    const ns = `CAST(MAX(${NMIN}) AS DATE)`, ne = `CAST(MAX(${NMAX}) AS DATE)`;
+    const ds = `CAST(MAX(${DMIN}) AS DATE)`, de = `CAST(MAX(${DMAX}) AS DATE)`;
     const issue = [ns, ne, ds, de].map(c => `${c} IS NULL`).concat(
       `${ns} <> ${ds}`, `${ne} <> ${de}`, `${ns} > ${start}`, `${ds} > ${start}`, `${ne} < ${end}`, `${de} < ${end}`);
-    coverageColumns.push(`(${issue.join(" OR ")}) AS "__ratio_coverage_issue"`, `${start} AS "__ratio_period"`,
-      `${ns} AS "__ratio_num_start"`, `${ne} AS "__ratio_num_end"`, `${ds} AS "__ratio_den_start"`, `${de} AS "__ratio_den_end"`);
+    coverageColumns.push(`(${issue.join(" OR ")}) AS ${q("__ratio_coverage_issue")}`, `${start} AS ${q("__ratio_period")}`,
+      `${ns} AS ${q("__ratio_num_start")}`, `${ne} AS ${q("__ratio_num_end")}`, `${ds} AS ${q("__ratio_den_start")}`, `${de} AS ${q("__ratio_den_end")}`);
   }
+  const edgeMin = q(EDGE_MIN), edgeMax = q(EDGE_MAX);
+  const numSide = [...dims.map((x) => `${x.n} AS ${x.out}`), NUM, `${typedNull("__d", DEN)} AS ${DEN}`,
+    ...(covered ? [`${edgeMin} AS ${NMIN}`, `${edgeMax} AS ${NMAX}`, `${typedNull("__d", edgeMin)} AS ${DMIN}`, `${typedNull("__d", edgeMax)} AS ${DMAX}`] : [])];
+  const denSide = [...dims.map((x) => `${x.d} AS ${x.out}`), `${typedNull("__n", NUM)} AS ${NUM}`, DEN,
+    ...(covered ? [`${typedNull("__n", edgeMin)} AS ${NMIN}`, `${typedNull("__n", edgeMax)} AS ${NMAX}`, `${edgeMin} AS ${DMIN}`, `${edgeMax} AS ${DMAX}`] : [])];
   const sql = `WITH __n AS (\n${n.sql}\n), __d AS (\n${d.sql}\n)\n` +
-    `SELECT ${[...dims.map((x) => `COALESCE(__n.${x.n}, __d.${x.d}) AS ${x.out}`), `CAST(__n."__num" AS DOUBLE) / NULLIF(__d."__den", 0) AS ${q(ratio.name)}`, ...coverageColumns].join(", ")}\n` +
-    `FROM __n FULL OUTER JOIN __d ON ${dims.length ? dims.map((x) => `__n.${x.n} IS NOT DISTINCT FROM __d.${x.d}`).join(" AND ") : "TRUE"}`;
+    `SELECT ${[...dims.map((x) => x.out), `CAST(MAX(${NUM}) AS ${floatType(conn)}) / NULLIF(MAX(${DEN}), 0) AS ${q(ratio.name)}`, ...coverageColumns].join(", ")}\n` +
+    `FROM (\nSELECT ${numSide.join(", ")} FROM __n\nUNION ALL\nSELECT ${denSide.join(", ")} FROM __d\n) AS __sides` +
+    (dims.length ? `\nGROUP BY ${dims.map((x) => x.out).join(", ")}` : "");
   return { sql, groupCols: dims.map((x) => x.out), coverage: coverageColumns.length > 0 };
 }
 
@@ -424,18 +436,19 @@ function finishTile(model: Model, conn: Connector, tile: TileSpec, metrics: Metr
     });
     const boundedMin = timeRanges.some((f) => f.min != null && f.min !== "");
     const boundedMax = timeRanges.some((f) => f.max != null && f.max !== "");
-    const bucketMin = `MIN(CAST("__edge_min" AS DATE)) OVER (PARTITION BY ${edge.alias})`;
-    const bucketMax = `MAX(CAST("__edge_max" AS DATE)) OVER (PARTITION BY ${edge.alias})`;
+    const bucketMin = `MIN(CAST(${q(EDGE_MIN)} AS DATE)) OVER (PARTITION BY ${edge.alias})`;
+    const bucketMax = `MAX(CAST(${q(EDGE_MAX)} AS DATE)) OVER (PARTITION BY ${edge.alias})`;
     const observedStart = `(${edge.alias} = (SELECT MIN(${edge.alias}) FROM __e) AND ${bucketMin} > ${edge.alias})`;
     const observedEnd = `(${edge.alias} = (SELECT MAX(${edge.alias}) FROM __e) AND ${bucketMax} < ${bucketEnd})`;
     const startFlag = boundedMin ? "FALSE" : observedStart;
     const endFlag = boundedMax ? "FALSE" : observedEnd;
     sql = `WITH __e AS (\n${sql}\n)\n` +
-      `SELECT * EXCLUDE ("__edge_min", "__edge_max"),\n` +
-      `       ${startFlag} AS "__partial_start",\n` +
-      `       ${endFlag} AS "__partial_end",\n` +
-      `       ${boundedMin ? observedStart : "FALSE"} AS "__selected_partial_start",\n` +
-      `       ${boundedMax ? observedEnd : "FALSE"} AS "__selected_partial_end"\n` +
+      // Named columns, not SELECT * EXCLUDE: only DuckDB and Snowflake have that.
+      `SELECT ${[...groupCols, ...metrics.map((m) => q(m.name))].join(", ")},\n` +
+      `       ${startFlag} AS ${q("__partial_start")},\n` +
+      `       ${endFlag} AS ${q("__partial_end")},\n` +
+      `       ${boundedMin ? observedStart : "FALSE"} AS ${q("__selected_partial_start")},\n` +
+      `       ${boundedMax ? observedEnd : "FALSE"} AS ${q("__selected_partial_end")}\n` +
       `FROM __e`;
   }
 
@@ -459,9 +472,9 @@ function finishTile(model: Model, conn: Connector, tile: TileSpec, metrics: Metr
     // A period omitted as a partial edge cannot be the baseline for a
     // displayed change. Keep that comparison unknown instead of reporting
     // growth against an incomplete bucket.
-    if (edge) on.push('NOT prev."__partial_start"', 'NOT prev."__partial_end"',
-      ...["cur", "prev"].flatMap(side => [`NOT ${side}."__selected_partial_start"`, `NOT ${side}."__selected_partial_end"`]));
-    if (options.ratioCoverage) on.push('NOT cur."__ratio_coverage_issue"', 'NOT prev."__ratio_coverage_issue"');
+    if (edge) on.push(`NOT prev.${q("__partial_start")}`, `NOT prev.${q("__partial_end")}`,
+      ...["cur", "prev"].flatMap(side => [`NOT ${side}.${q("__selected_partial_start")}`, `NOT ${side}.${q("__selected_partial_end")}`]));
+    if (options.ratioCoverage) on.push(`NOT cur.${q("__ratio_coverage_issue")}`, `NOT prev.${q("__ratio_coverage_issue")}`);
     const cols = metrics.flatMap((m) => {
       const cur = `cur.${q(m.name)}`, prev = `prev.${q(m.name)}`;
       return [`${prev} AS ${q(`${m.name}__prev`)}`,
@@ -469,7 +482,7 @@ function finishTile(model: Model, conn: Connector, tile: TileSpec, metrics: Metr
         `(${cur} - ${prev}) / NULLIF(ABS(${prev}), 0) AS ${q(`${m.name}__pct`)}`];
     });
     sql = `WITH __base AS (\n${sql}\n)\n` +
-      `SELECT ${[...groupCols, ...metrics.map((m) => q(m.name)), ...(edge ? ['"__partial_start"', '"__partial_end"', '"__selected_partial_start"', '"__selected_partial_end"'] : []), ...(options.ratioCoverage ? RATIO_COVERAGE_COLUMNS.map(q) : [])].map((c) => `cur.${c} AS ${c}`).concat(cols).join(",\n       ")}\n` +
+      `SELECT ${[...groupCols, ...metrics.map((m) => q(m.name)), ...(edge ? ["__partial_start", "__partial_end", "__selected_partial_start", "__selected_partial_end"].map(q) : []), ...(options.ratioCoverage ? RATIO_COVERAGE_COLUMNS.map(q) : [])].map((c) => `cur.${c} AS ${c}`).concat(cols).join(",\n       ")}\n` +
       `FROM __base cur LEFT JOIN __base prev ON ${on.join(" AND ")}`;
   }
 
@@ -552,11 +565,14 @@ export function splitPartialPeriods(
   return { columns, rows, partial };
 }
 
-const lit = (v: unknown): string => {
+/** A request value as a SQL literal in the connector's dialect. Never interpolate a filter value any other way. */
+export const literal = (conn: Pick<Connector, "stringLiteral">, v: unknown): string => {
   if (v === null || v === undefined) return "NULL";
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NULL";
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
-  return `'${String(v).replace(/'/g, "''")}'`;
+  // NUL cannot appear in a literal on any dialect and has no business in a filter value.
+  const text = String(v).replace(/\0/g, "");
+  return conn.stringLiteral ? conn.stringLiteral(text) : `'${text.replace(/'/g, "''")}'`;
 };
 
 /**
@@ -568,6 +584,7 @@ export function buildPredicate(
   options: { metricReference?: "expression" | "result" } = {},
 ): { sql: string; having: boolean } | null {
   const q = conn.quote.bind(conn);
+  const lit = (v: unknown) => literal(conn, v);
   let ref: string;
   if (f.source === "metric") {
     const m = metricOf(model, f.field);

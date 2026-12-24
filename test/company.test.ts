@@ -479,3 +479,29 @@ it("protects saved version history with workspace and source access", async () =
     expect((await call(path, { headers: { ...headers(admin), "x-sc-source": "private" } })).status).toBe(200);
   }
 });
+
+it("scopes the executive digest to the caller's rows, like /api/query", async () => {
+  const admin = await login("digest-admin", ["admins"]), editor = await login("digest-editor", ["editors"]);
+  const tile = { id: "users", kind: "metric", metrics: ["active_users"], dimensions: [], layout: { x: 0, y: 0, w: 300, h: 200 } };
+  const id = `digest-scope-${randomUUID()}`;
+  expect((await call("/api/dashboards?source=public", { method: "POST", headers: headers(admin), body: JSON.stringify({ id, name: "Digest scope", spec: { title: "Digest scope", tiles: [tile] } }) })).status).toBe(200);
+  const value = async (s: Login) => {
+    const query = await (await call("/api/query?source=public", { method: "POST", headers: headers(s), body: JSON.stringify({ metrics: ["active_users"], dimensions: [] }) })).json();
+    const digest = await (await call(`/api/dashboards/${id}/digest?source=public`, { method: "POST", headers: headers(s), body: "{}" })).json();
+    return { query: Number(query.rows[0][0]), digest: Number(digest.digest.kpis[0].value) };
+  };
+  const all = await value(admin), emea = await value(editor);
+  expect(emea.digest).toBe(emea.query);
+  expect(all.digest).toBe(all.query);
+  expect(emea.digest).toBeLessThan(all.digest);
+});
+it("refuses an Ingest registration whose metric is not a plain aggregate over its own table", async () => {
+  const editor = await login("ingest-sql-editor", ["editors"]);
+  const registration = (expression: string) => ({ dataset: "ingest_sql_probe", importId: "imp-1", table: { columns: [{ name: "id", type: "string" }, { name: "amount", type: "double" }] },
+    metrics: { ingest_sql_probe_m: { label: "M", expression } }, provenance: { source: "s", loadedAt: "2026-09-10T15:00:00Z", loadedBy: "x", rows: 1 } });
+  for (const expression of ["(SELECT max(content) FROM read_text('/etc/hostname'))", "max(getenv('HOME'))", "sum(dim_users.user_id)"]) {
+    const refused = await call("/api/sources/public/connected", { method: "POST", headers: headers(editor), body: JSON.stringify(registration(expression)) });
+    expect(refused.status, expression).toBe(400);
+  }
+  expect((await (await call("/api/sources/public/connected", { headers: headers(editor) })).json()).tables.map((t: any) => t.dataset)).not.toContain("ingest_sql_probe");
+});

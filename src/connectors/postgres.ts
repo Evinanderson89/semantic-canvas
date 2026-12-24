@@ -1,4 +1,4 @@
-import { Pool, type PoolConfig } from "pg";
+import pg, { Pool, type PoolClient, type PoolConfig } from "pg";
 import type { CatalogTable, Connector, ExecutionOptions, QueryResult } from "./types.ts";
 import { executionBudget } from "./execution.ts";
 
@@ -10,7 +10,11 @@ export interface PostgresOptions {
   username?: string;
   password?: string;
   schema?: string;
+  /** true / "require": encrypt without verifying the server certificate (libpq's sslmode=require).
+   *  "verify-full": also verify the certificate and host name against the system CAs, NODE_EXTRA_CA_CERTS, or sslRootCert. */
   ssl?: boolean | string;
+  /** PEM text of the CA to trust with ssl: verify-full (managed databases often use a private CA). */
+  sslRootCert?: string;
   poolSize?: number;
   /** Injectable pool for deterministic unit tests. */
   pool?: Pick<Pool, "connect" | "end">;
@@ -21,6 +25,10 @@ const VALID_GRAINS = new Set(["day", "week", "month", "quarter", "year"]);
 const PG_OID_DATE = 1082;
 const PG_OID_INT8 = 20;
 const PG_OID_NUMERIC = 1700;
+
+/** A DATE is a calendar day, not an instant: keep the server's text. node-postgres would otherwise build a Date at the
+ *  process's local midnight, which reads back as the previous day in UTC wherever the server runs ahead of UTC. */
+const RESULT_TYPES = { getTypeParser: ((oid: number, format?: string) => oid === PG_OID_DATE && format !== "binary" ? (value: string) => value : (pg.types.getTypeParser as any)(oid, format)) as typeof pg.types.getTypeParser };
 
 function normalizeValue(v: unknown, dataTypeID?: number): unknown {
   if (v === null || v === undefined) return null;
@@ -49,13 +57,16 @@ function normalizeValue(v: unknown, dataTypeID?: number): unknown {
  */
 export async function postgresConnector(opts: PostgresOptions): Promise<Connector> {
   const defaultSchema = (opts.schema || "public").trim() || "public";
-  const sslEnabled = opts.ssl === true || opts.ssl === "true" || opts.ssl === "require" || opts.ssl === "1";
+  const sslMode = String(opts.ssl ?? "").trim().toLowerCase();
+  const verify = sslMode === "verify-full" || sslMode === "verify-ca" || sslMode === "verify";
+  const sslEnabled = verify || opts.ssl === true || sslMode === "true" || sslMode === "require" || sslMode === "1";
+  const ssl = verify ? { rejectUnauthorized: true, ...(opts.sslRootCert ? { ca: opts.sslRootCert.replace(/\\n/g, "\n") } : {}) } : { rejectUnauthorized: false };
 
   const poolConfig: PoolConfig = opts.connectionString
     ? {
         connectionString: opts.connectionString,
         max: opts.poolSize ?? 6,
-        ...(sslEnabled ? { ssl: { rejectUnauthorized: false } } : {}),
+        ...(sslEnabled ? { ssl } : {}),
       }
     : {
         host: opts.host || "localhost",
@@ -64,22 +75,27 @@ export async function postgresConnector(opts: PostgresOptions): Promise<Connecto
         user: opts.username,
         password: opts.password,
         max: opts.poolSize ?? 6,
-        ...(sslEnabled ? { ssl: { rejectUnauthorized: false } } : {}),
+        ...(sslEnabled ? { ssl } : {}),
       };
 
   const pool = opts.pool ?? new Pool(poolConfig);
+  // An idle client the server drops (a restart, a failover, a pooler timeout) raises "error" on the pool. With no
+  // listener Node treats that as an uncaught exception and the whole server exits. The pool has already discarded
+  // the client; the next query opens a fresh one.
+  (pool as Partial<Pool>).on?.("error", () => {});
   const quote = (i: string) => `"${i.replace(/"/g, '""')}"`;
 
   const execute = async (sql: string, limit = 5000, _cacheKey?: string, options?: ExecutionOptions): Promise<QueryResult> => {
     const budget = executionBudget(options);
-    const client = await pool.connect();
+    let client: PoolClient;
+    try { client = await pool.connect(); } catch (error) { budget.dispose(); throw error; }
     const t0 = performance.now();
     try {
       if (budget.signal?.aborted) throw budget.signal.reason ?? new Error("Query cancelled");
       const timeoutMs = Math.max(1000, Math.min(300_000, Math.round(options?.timeoutMs ?? 30_000)));
       await client.query("BEGIN TRANSACTION READ ONLY");
       await client.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
-      const res = await client.query({ text: sql, rowMode: "array" });
+      const res = await client.query({ text: sql, rowMode: "array", types: RESULT_TYPES });
       await client.query("COMMIT");
       const columns = res.fields.map((f) => f.name);
       const rows = res.rows.slice(0, limit).map((r) => r.map((cell: unknown, idx: number) => normalizeValue(cell, res.fields[idx]?.dataTypeID)));
@@ -110,6 +126,7 @@ export async function postgresConnector(opts: PostgresOptions): Promise<Connecto
       const step = Math.trunc(n);
       return `CAST((${expr} + INTERVAL '${step} ${unit}') AS DATE)`;
     },
+    floatType: "DOUBLE PRECISION",
     toTimezone(expr, timezone) {
       return `((${expr})::timestamptz AT TIME ZONE '${timezone.replace(/'/g, "''")}')`;
     },

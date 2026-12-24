@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { numericValue } from "../charts/values.ts";
 import { compileTile, parseDimension, splitPartialPeriods, validateTile } from "../compiler/compile.ts";
 import { coverageWarnings, finishResult } from "../compiler/result.ts";
-import type { DashboardSpec, TileSpec } from "../compiler/spec.ts";
-import type { Connector } from "../connectors/types.ts";
+import type { DashboardSpec, FilterSpec, TileSpec } from "../compiler/spec.ts";
+import type { Connector, ExecutionOptions } from "../connectors/types.ts";
 import { makeFormatter, metricUnit, resolveFormat } from "../format/format.ts";
 import { isUnreviewed, metricOf, todayOf, type Model } from "../semantic/model.ts";
 import { reviewDataHonesty } from "./dataHonesty.ts";
@@ -12,6 +12,16 @@ import { reviewDataHonesty } from "./dataHonesty.ts";
 export interface DigestOptions {
   role?: "viewer" | "editor" | "admin";
   principal?: string | null;
+  /**
+   * Row-level security for one base table, as filters to AND into every query
+   * the digest runs. Required, so a caller cannot forget it: the digest reads
+   * the warehouse itself and must be scoped exactly like /api/query. Throwing
+   * (a policy the table cannot enforce) skips the tile with a caveat.
+   */
+  scope: (baseTable: string) => FilterSpec[];
+  /** Keeps a principal's cached rows apart, like /api/query's cache key. */
+  cacheScope?: string;
+  execution?: ExecutionOptions;
 }
 
 export interface DigestKpi {
@@ -121,10 +131,10 @@ export async function generateExecutiveDigest(
   model: Model,
   conn: Connector,
   spec: DashboardSpec,
-  options?: DigestOptions,
+  options: DigestOptions,
 ): Promise<ExecutiveDigest> {
   const generatedAt = new Date().toISOString();
-  const principal = options?.principal ?? null;
+  const principal = options.principal ?? null;
   const kpis: DigestKpi[] = [];
   const headlineBullets: string[] = [];
   const caveats: string[] = [];
@@ -140,10 +150,28 @@ export async function generateExecutiveDigest(
     (t) => (!t.kind || t.kind === "metric") && Array.isArray(t.metrics) && t.metrics.length > 0,
   );
 
-  for (const tile of metricTiles) {
+  for (const savedTile of metricTiles) {
     const tileTitle =
-      tile.title ??
-      tile.metrics.map((m) => metricOf(model, m)?.label ?? m).join(", ");
+      savedTile.title ??
+      savedTile.metrics.map((m) => metricOf(model, m)?.label ?? m).join(", ");
+    // A headline is one number per period. A chart broken down by a category
+    // is re-queried as its total: adding segment rows up in JavaScript turns a
+    // rate into a sum of rates and counts a distinct user once per segment.
+    const savedTimeDim = (savedTile.dimensions ?? []).find((d) => d.includes(":"));
+    const breakdown = (savedTile.dimensions ?? []).filter((d) => d !== savedTimeDim);
+    let tile: TileSpec = savedTile;
+    if (breakdown.length > 0) {
+      const droppedMetricFilters = (savedTile.where ?? []).some((f) => f.source === "metric");
+      tile = {
+        ...savedTile,
+        dimensions: savedTimeDim ? [savedTimeDim] : [],
+        where: (savedTile.where ?? []).filter((f) => f.source !== "metric"),
+        limit: undefined,
+      };
+      if (droppedMetricFilters) {
+        addCaveat(`${tileTitle}: Headline is the total across the chart's breakdown; the chart's metric-value filter applies to segments and is not applied to it.`);
+      }
+    }
 
     for (const mName of tile.metrics) {
       const m = metricOf(model, mName);
@@ -154,7 +182,7 @@ export async function generateExecutiveDigest(
       }
     }
 
-    const validationIssues = validateTile(model, tile, { role: options?.role });
+    const validationIssues = validateTile(model, tile, { role: options.role });
     if (validationIssues.length > 0) {
       addCaveat(
         `${tileTitle}: Skipped (${joinProblems(validationIssues.map((i) => i.problem)).replace(/\.$/, "")}).`,
@@ -162,8 +190,16 @@ export async function generateExecutiveDigest(
       continue;
     }
 
-    const sql = compileTile(model, conn, tile, { probe: true, role: options?.role });
-    const rawResult = await conn.execute(sql);
+    try {
+      const base = metricOf(model, tile.metrics[0]).baseTable;
+      tile = { ...tile, where: [...(tile.where ?? []), ...options.scope(base)] };
+    } catch (error) {
+      addCaveat(`${tileTitle}: Skipped (${String((error as Error)?.message ?? "row-level access could not be applied").replace(/\.$/, "")}).`);
+      continue;
+    }
+
+    const sql = compileTile(model, conn, tile, { probe: true, role: options.role });
+    const rawResult = await conn.execute(sql, undefined, options.cacheScope, options.execution);
     const finished = finishResult(rawResult, tile);
     const { columns, rows, partial } = splitPartialPeriods(finished);
 
@@ -244,64 +280,30 @@ export async function generateExecutiveDigest(
         const prevIdx = columns.indexOf(`${metricName}__prev`);
 
         if (timeIdx >= 0 && rows.length > 0) {
-          // Aggregate by period if there are additional categorical breakdowns, or read directly for single series
-          const hasCatDims = (tile.dimensions ?? []).length > 1;
-          if (!hasCatDims) {
-            const datedRows = rows
-              .map((row) => ({
-                period: normalizeDate(row[timeIdx]),
-                value: numericValue(row[metricIdx]),
-                prev: prevIdx >= 0 ? numericValue(row[prevIdx]) : null,
-              }))
-              .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.period) && r.value !== null)
-              .sort((a, b) => a.period.localeCompare(b.period));
+          const datedRows = rows
+            .map((row) => ({
+              period: normalizeDate(row[timeIdx]),
+              value: numericValue(row[metricIdx]),
+              prev: prevIdx >= 0 ? numericValue(row[prevIdx]) : null,
+            }))
+            .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.period) && r.value !== null)
+            .sort((a, b) => a.period.localeCompare(b.period));
 
-            if (datedRows.length > 0) {
-              const latest = datedRows.at(-1)!;
-              headlineValue = latest.value;
-              period = latest.period;
-              if (latest.prev !== null) {
-                priorValue = latest.prev;
-              } else if (datedRows.length >= 2) {
-                const prior = datedRows.at(-2)!;
-                priorValue = prior.value;
-                priorPeriod = prior.period;
-              }
-            }
-          } else {
-            const byPeriod = new Map<string, number>();
-            for (const row of rows) {
-              const p = normalizeDate(row[timeIdx]);
-              const v = numericValue(row[metricIdx]);
-              if (!/^\d{4}-\d{2}-\d{2}$/.test(p) || v === null) continue;
-              byPeriod.set(p, (byPeriod.get(p) ?? 0) + v);
-            }
-            const sortedPeriods = [...byPeriod.entries()].sort((a, b) =>
-              a[0].localeCompare(b[0]),
-            );
-            if (sortedPeriods.length > 0) {
-              const latest = sortedPeriods.at(-1)!;
-              period = latest[0];
-              headlineValue = latest[1];
-              if (sortedPeriods.length >= 2) {
-                const prior = sortedPeriods.at(-2)!;
-                priorPeriod = prior[0];
-                priorValue = prior[1];
-              }
+          if (datedRows.length > 0) {
+            const latest = datedRows.at(-1)!;
+            headlineValue = latest.value;
+            period = latest.period;
+            if (latest.prev !== null) {
+              priorValue = latest.prev;
+            } else if (datedRows.length >= 2) {
+              const prior = datedRows.at(-2)!;
+              priorValue = prior.value;
+              priorPeriod = prior.period;
             }
           }
         }
-      } else if ((tile.dimensions ?? []).length === 0) {
-        if (rows.length > 0) {
-          headlineValue = numericValue(rows[0][metricIdx]);
-        }
-      } else {
-        const numericRows = rows
-          .map((row) => numericValue(row[metricIdx]))
-          .filter((v): v is number => v !== null);
-        if (numericRows.length > 0) {
-          headlineValue = Math.max(...numericRows);
-        }
+      } else if (rows.length > 0) {
+        headlineValue = numericValue(rows[0][metricIdx]);
       }
 
       if (headlineValue !== null && priorValue !== null) {

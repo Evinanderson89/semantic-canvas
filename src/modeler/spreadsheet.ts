@@ -276,26 +276,76 @@ export function cleanTabularGrid(sheetName: string, rawRecords: string[][], maxC
     .slice(headerIdx + 1, headerIdx + 1 + MAX_ROWS)
     .map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
 
-  // 2. Strip Total / Subtotal / Grand Total / <Name> Total / Total <Name> summary rows so aggregations never double-count.
-  let droppedTotals = 0;
-  const filteredRows = rows.filter((r) => {
+  const sourceRowCount = cleanedRecords.length - headerIdx - 1;
+  if (sourceRowCount > MAX_ROWS) {
+    // Never silent: every total computed from this import covers only the rows kept.
+    cleaningNotes.push(`Imported only the first ${MAX_ROWS.toLocaleString("en-US")} rows; the file has more, so totals here are incomplete. Split the file or connect the data as a warehouse table`);
+  }
+
+  // 2. Strip summary rows so aggregations never double-count. "Total", "Subtotal: Retail" and "Grand Total" are
+  //    always summaries. A label that only begins or ends with the word ("East Total", but also the customer
+  //    "Total Wine & More") is one only on evidence: the rest of the label names a value in the detail rows
+  //    ("East"), or one of its numbers equals the sum of the detail rows above it, or of all detail rows.
+  const BARE_TOTAL_RE = /^(?:totals?\s*:?|(?:(?:grand|net|ytd|overall)\s+totals?|sub\s*-?\s*totals?)(?:[\s:\-–—]+.+)?)$/i;
+  const labelOf = (r: string[]) => {
     const textCells = r.filter((c) => c !== "" && parseNumericValue(c) === null);
-    const firstText = (textCells[0] ?? "").trim();
-    const secondText = (textCells[1] ?? "").trim();
-    const hasNumeric = r.some((c) => parseNumericValue(c) !== null);
-    if (
-      hasNumeric &&
-      (SUMMARY_ROW_LABEL_RE.test(firstText) ||
-        (firstText !== "" && /^(?:(?:grand|sub\s*-?)\s*)?totals?$/i.test(secondText)))
-    ) {
-      droppedTotals++;
-      return false;
-    }
-    return true;
+    return { first: (textCells[0] ?? "").trim(), second: (textCells[1] ?? "").trim() };
+  };
+  const kind = rows.map((r): "detail" | "summary" | "candidate" => {
+    if (!r.some((c) => parseNumericValue(c) !== null)) return "detail";
+    const { first, second } = labelOf(r);
+    if (BARE_TOTAL_RE.test(first) || (first !== "" && /^(?:(?:grand|sub\s*-?)\s*)?totals?$/i.test(second))) return "summary";
+    return SUMMARY_ROW_LABEL_RE.test(first) ? "candidate" : "detail";
   });
+  if (kind.includes("candidate")) {
+    const num = (r: string[], c: number) => parseNumericValue(r[c] ?? "")?.value ?? null;
+    const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.01, Math.abs(a) * 0.005);
+    const detailLabels = new Set(rows.flatMap((r, i) => kind[i] === "detail" ? r.filter((c) => c !== "" && parseNumericValue(c) === null).map((c) => c.toLowerCase()) : []));
+    const namesDetail = (label: string) => detailLabels.has(label.replace(/^totals?[\s:\-–—]+/i, "").replace(/\s+(?:sub\s*-?\s*)?totals?$/i, "").trim().toLowerCase());
+    const overall = Array.from({ length: width }, (_, c) => rows.reduce((sum, r, i) => kind[i] === "detail" ? sum + (num(r, c) ?? 0) : sum, 0));
+    let blockStart = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (kind[i] === "detail") continue;
+      if (kind[i] === "candidate") {
+        const block = rows.slice(blockStart, i).filter((_, j) => kind[blockStart + j] === "detail");
+        const proven = namesDetail(labelOf(rows[i]).first) || block.length > 0 && rows[i].some((_, c) => {
+          const value = num(rows[i], c);
+          if (value === null || value === 0) return false;
+          return close(value, block.reduce((sum, r) => sum + (num(r, c) ?? 0), 0)) || close(value, overall[c]);
+        });
+        kind[i] = proven ? "summary" : "detail";
+        if (!proven) continue;
+      }
+      blockStart = i + 1;
+    }
+  }
+  const droppedTotals = kind.filter((k) => k === "summary").length;
+  const filteredRows = rows.filter((_, i) => kind[i] !== "summary");
   if (filteredRows.length >= 1 && droppedTotals > 0) {
     rows = filteredRows;
     cleaningNotes.push(`Excluded ${droppedTotals} Total/Subtotal summary row${droppedTotals === 1 ? "" : "s"} to prevent double-counting`);
+  }
+
+  // 2b. A column of numeric dates whose first part exceeds 12 somewhere, and whose second part never does, is
+  //     day/month/year throughout. Read per cell, 03/04 would become March while 15/04 became April in the same column.
+  const NUMERIC_DATE_RE = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2}|\d{4})$/;
+  for (let c = 0; c < width; c++) {
+    const cells = rows.map((r) => r[c]).filter((v) => v !== "");
+    const parts = cells.map((v) => NUMERIC_DATE_RE.exec(v)).filter((m): m is RegExpExecArray => m !== null);
+    if (parts.length === 0 || parts.length / cells.length < 0.8) continue;
+    const dayFirst = parts.some((m) => Number(m[1]) > 12 && Number(m[2]) <= 12);
+    const monthFirst = parts.some((m) => Number(m[2]) > 12 && Number(m[1]) <= 12);
+    if (dayFirst && monthFirst) {
+      cleaningNotes.push(`"${headers[c]}" mixes day-first and month-first dates; values where both parts are 12 or less were read as month/day/year and should be checked`);
+    } else if (dayFirst) {
+      for (const r of rows) {
+        const m = NUMERIC_DATE_RE.exec(r[c]);
+        if (!m) continue;
+        const iso = `${String(expandYearToken(m[3])).padStart(4, "0")}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+        if (isCalendarDate(iso)) r[c] = iso;
+      }
+      cleaningNotes.push(`Read "${headers[c]}" as day/month/year dates`);
+    }
   }
 
   if (scrubbedErrors > 0) {
@@ -357,7 +407,10 @@ export function cleanTabularGrid(sheetName: string, rawRecords: string[][], maxC
         unpivotedRows.push([...dimVals, parsedPeriodByCol[pIdx]!.iso, cellVal]);
         if (unpivotedRows.length >= MAX_ROWS) break;
       }
-      if (unpivotedRows.length >= MAX_ROWS) break;
+      if (unpivotedRows.length >= MAX_ROWS) {
+        cleaningNotes.push(`Reached the ${MAX_ROWS.toLocaleString("en-US")}-row limit while unpivoting period columns; later rows were not imported, so totals here are incomplete`);
+        break;
+      }
     }
     if (unpivotedRows.length >= 2) {
       if (summaryColIndices.length > 0) {
