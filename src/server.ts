@@ -50,6 +50,7 @@ import { proposalIssues, proposalToExtension, proposalToYaml } from "./modeler/y
 import { driftOf, extendProposal, dashboardDriftImpact, type DriftFinding } from "./modeler/extend.ts";
 import { updateExtension, writeExtension } from "./sources/extensions.ts";
 import { proposalProblems } from "./modeler/proposals.ts";
+import { buildSampleWorkbookPayload, SAMPLE_WORKBOOKS } from "./modeler/spreadsheetTypes.ts";
 import { buildWorkbookProposal, parseCsv, parseXlsxWorkbook, prepareWorkbookImport, profileWorkbook, sanitizeIdentifier, slugifySourceId, validateSpreadsheetRefreshInDuckDb, writeSpreadsheetParquet, type SpreadsheetValueType } from "./modeler/spreadsheet.ts";
 import { authoredPath, draftPatchSchema, listDrafts, readDraft, removeDraft, summarizeDraft, writeAuthored, writeDraft, type Draft } from "./modeler/drafts.ts";
 import { existsSync, statSync } from "node:fs";
@@ -112,6 +113,8 @@ interface SandboxSpreadsheetMeta {
   lakeRoot: string;
   sandboxSessionId: string | null;
   createdAt: string;
+  /** Set only by the server, when the contents came from a bundled sample workbook rather than a request. */
+  bundled?: boolean;
 }
 
 function sandboxDataDir(): string {
@@ -174,6 +177,9 @@ async function loadPersistedSandboxSpreadsheets(dataDir: string): Promise<Source
       const parsed = JSON.parse(await readFile(metaPath, "utf8")) as Partial<SandboxSpreadsheetMeta>;
       if (!parsed || typeof parsed.model !== "string" || !existsSync(parsed.model)) continue;
       const isBuiltin = BUILTIN_SAMPLE_SOURCE_IDS.has(id);
+      // A shared sample is reloaded only if this server built it from a bundled workbook. A copy saved by an older
+      // version could hold whatever a visitor uploaded under that id; it is discarded and rebuilt on next use.
+      if (isBuiltin && parsed.bundled !== true) { await rm(lakeRoot, { recursive: true, force: true }).catch(() => {}); continue; }
       const ownerSid = isBuiltin
         ? null
         : isValidSandboxSessionId(parsed.sandboxSessionId)
@@ -997,6 +1003,7 @@ async function upsertSandboxSource(entry: {
   yamlPath: string;
   lakeRoot: string;
   sandboxSessionId: string | null;
+  bundled?: boolean;
 }): Promise<{ ok: true; source: Source } | { ok: false; status: number; error: string }> {
   const connected = await connectOne({
     id: entry.id,
@@ -1014,6 +1021,7 @@ async function upsertSandboxSource(entry: {
     lakeRoot: entry.lakeRoot,
     sandboxSessionId: entry.sandboxSessionId,
     createdAt: new Date().toISOString(),
+    ...(entry.bundled ? { bundled: true } : {}),
   };
   await mkdir(entry.lakeRoot, { recursive: true });
   await writeConfig(resolve(entry.lakeRoot, "sandbox-meta.json"), JSON.stringify(meta, null, 2));
@@ -1071,12 +1079,32 @@ async function evictOldestSandboxSpreadsheets(dataDir: string) {
 }
 
 app.post("/api/modeler/spreadsheet/import", safe(async (req, res) => {
-  const input = spreadsheetImportSchema.parse(req.body ?? {});
+  let input = spreadsheetImportSchema.parse(req.body ?? {});
   const dataDir = sandboxDataDir();
   const hasCustomJoinOverride = Boolean(
     input.joins?.some((j) => j.include === false || j.resolution === "exclude" || j.resolution === "one_to_many"),
   );
-  const requestedBuiltinId = input.sourceId && BUILTIN_SAMPLE_SOURCE_IDS.has(input.sourceId) ? input.sourceId : null;
+  let requestedBuiltinId = input.sourceId && BUILTIN_SAMPLE_SOURCE_IDS.has(input.sourceId) ? input.sourceId : null;
+  if (isSandboxMode() && requestedBuiltinId) {
+    // A built-in sample is shared by every visitor, so its contents are never taken from a request. The id only
+    // selects which bundled workbook to load; the file, label, roles and joins are rebuilt here from that workbook.
+    // A reserved id with no bundled workbook is not available to visitors at all: the upload gets a private id.
+    const sample = SAMPLE_WORKBOOKS.find((w) => w.preferredSourceId === requestedBuiltinId);
+    if (!sample) {
+      input = { ...input, sourceId: undefined };
+      requestedBuiltinId = null;
+    } else if (!hasCustomJoinOverride) {
+      const built = await buildSampleWorkbookPayload(sample.id);
+      const canonical = profileWorkbook(built.fileName, parseUploadedWorkbook(built));
+      input = {
+        fileName: built.fileName, format: built.format, content: built.content, sourceId: requestedBuiltinId,
+        label: sample.title, grain: canonical.suggestedGrain, timeColumn: canonical.suggestedTimeColumn ?? null, reportingLag: sample.defaultLag,
+        choices: canonical.columns.map((c) => ({ name: c.name, role: c.role, label: c.label })),
+        joins: (canonical.detectedJoins ?? []).map((j) => j.rightKeyUnique === false
+          ? { ...j, include: true, resolution: "deduplicate" as const, cardinality: "many_to_one" as const } : j) as typeof input.joins,
+      };
+    }
+  }
   const isSharedBuiltinImport = Boolean(requestedBuiltinId && !hasCustomJoinOverride);
 
   if (isSharedBuiltinImport && requestedBuiltinId) {
@@ -1173,6 +1201,7 @@ app.post("/api/modeler/spreadsheet/import", safe(async (req, res) => {
         yamlPath,
         lakeRoot,
         sandboxSessionId: ownerSid,
+        bundled: isSharedBuiltinImport,
       });
       if (!upserted.ok) return { ok: false as const, status: upserted.status, body: { error: upserted.error } };
       if (!BUILTIN_SAMPLE_SOURCE_IDS.has(sourceId) && !sandboxUploadedSources.includes(sourceId)) {

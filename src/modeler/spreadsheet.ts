@@ -61,6 +61,8 @@ export function slugifySourceId(name: string): string {
   return cleaned.length >= 2 ? cleaned : "sheet-data";
 }
 
+const SQL_RESERVED = new Set("all analyze and any array as asc between both by case cast check collate column constraint create cross default desc describe distinct do drop else end except exists false fetch filter for foreign from full grant group having in inner insert intersect into is join lateral leading left like limit natural not null offset on only or order outer over partition pivot primary qualify references returning right select set some summarize table then to trailing true union unique unpivot update user using values when where window with".split(" "));
+
 export function sanitizeIdentifier(raw: string, fallback: string): string {
   const cleaned = raw
     .trim()
@@ -70,6 +72,8 @@ export function sanitizeIdentifier(raw: string, fallback: string): string {
     .replace(/^_+|_+$/g, "")
     .slice(0, 60);
   if (!cleaned) return fallback;
+  // A header that is a SQL keyword ("Order", "From", "Group") would break every query that names the column bare.
+  if (SQL_RESERVED.has(cleaned)) return `c_${cleaned}`;
   return /^[a-z_]/.test(cleaned) ? cleaned : `c_${cleaned}`;
 }
 

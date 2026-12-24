@@ -14,6 +14,10 @@
 - **PostgreSQL connector:** an idle connection dropped by the server no longer crashes the process; `DATE` values keep their calendar day in every process time zone.
 - **Spreadsheet import:** a row is treated as a subtotal only when its label is a bare Total/Subtotal or its numbers add up to the rows above it, so customers such as "Total Wine & More" are kept; files past 25,000 rows say so in the cleaning notes; a date column with days above 12 in first position is read as day/month/year throughout.
 
+### Public sandbox
+- **Shared samples cannot be replaced by an upload.** Importing under a built-in sample id now loads the bundled workbook on the server; the file, label, roles and joins in the request are ignored. Reserved ids with no bundled workbook give the upload a private id. Shared samples saved by an earlier version are discarded at start-up and rebuilt on first use.
+- **Keyword column names.** A spreadsheet header that is a SQL keyword ("Order", "From", "Group") is imported as `c_order`, `c_from`, `c_group`, so its generated metric runs.
+
 ### Usability
 - **Dashboard header:** title and actions share one row; the command palette is an icon there. One "Improve" (the numbered step), one Preview control (the Edit/Preview switch), and one "Not saved yet" message.
 - **Acting role:** when the role is not the default, the mode bar shows "Viewing as …", since it limits every number on the page.
