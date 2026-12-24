@@ -756,4 +756,41 @@ describe("Per-visitor sandbox spreadsheet isolation, concurrent sample mutex, CS
     expect((await fetch(`${url}/api/model?source=coffee-roastery-2tab`, { headers: { cookie: cookieB } })).status).toBe(200);
     expect(await readFile(join(root, "sources.yaml"), "utf8")).toBe(sourcesYamlBefore);
   }, 45_000);
+
+  it("never lets a visitor's upload become a shared built-in sample, and keeps keyword-named columns queryable", async () => {
+    const visitor = (sid: string) => ({ "content-type": "application/json", "x-sc-sandbox-session": sid.repeat(32) });
+    const upload = (sourceId: string | undefined, content: string) => fetch(`${url}/api/modeler/spreadsheet/import`, { method: "POST", headers: visitor("c"),
+      body: JSON.stringify({ fileName: "x.csv", format: "csv", content, label: "Visitor label", grain: "One row", ...(sourceId ? { sourceId } : {}) }) });
+    const listFor = async (sid: string) => ((await (await fetch(`${url}/api/sources`, { headers: visitor(sid) })).json()).sources as { id: string; label: string }[]);
+
+    // A reserved id with no bundled workbook: the upload is imported, but privately and under another id.
+    const reserved = await upload("sample-warehouse", "Region,Amount\nVISITOR ROW,1\nx,2\n");
+    expect(reserved.status).toBe(200);
+    const reservedId = (await reserved.json()).sourceId as string;
+    expect(reservedId).not.toBe("sample-warehouse");
+    expect((await listFor("d")).map((s) => s.id)).not.toContain(reservedId);
+    expect((await listFor("d")).map((s) => s.id)).not.toContain("sample-warehouse");
+
+    // A bundled sample's id: the shared sample is built from the bundled workbook, whatever the request carried.
+    const claimed = await upload("us-grid-renewables", "Region,Amount\nVISITOR ROW,1\nx,2\n");
+    expect(claimed.status).toBe(200);
+    const shared = (await listFor("d")).find((s) => s.id === "us-grid-renewables")!;
+    expect(shared).toBeDefined();
+    expect(shared.label).not.toBe("Visitor label");
+    const model = await (await fetch(`${url}/api/model?source=us-grid-renewables`, { headers: visitor("d") })).json();
+    expect(JSON.stringify(model)).not.toContain("Visitor label");
+    expect(Object.values(model.tables).flatMap((t: any) => t.columns.map((c: any) => c.name))).not.toContain("amount");
+
+    // Headers that are SQL keywords are renamed, so the generated metric still runs; hostile text stays data.
+    const keywords = await upload(undefined, "Order,From,Region\n10,1,\"a'); COPY (SELECT 1) TO '/tmp/x'; --\"\n20,2,b\n");
+    expect(keywords.status).toBe(200);
+    const k = await keywords.json();
+    const kModel = await (await fetch(`${url}/api/model?source=${k.sourceId}`, { headers: visitor("c") })).json();
+    expect(Object.values(kModel.tables).flatMap((t: any) => t.columns.map((c: any) => c.name))).toEqual(expect.arrayContaining(["c_order", "c_from", "region"]));
+    for (const metric of k.metrics as string[]) {
+      const q = await fetch(`${url}/api/query?source=${k.sourceId}`, { method: "POST", headers: visitor("c"), body: JSON.stringify({ metrics: [metric], dimensions: [] }) });
+      expect(q.status, metric).toBe(200);
+    }
+  }, 60_000);
+
 });
