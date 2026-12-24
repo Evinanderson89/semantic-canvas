@@ -6,7 +6,7 @@ import { scopeFor, type GatewayRule, type Principal, type RlsConfig } from "./rl
 export class ScopeError extends Error { status = 403; }
 export function requireScope(model: Model, base: string, cfg: RlsConfig, principal: Principal | null, gatewayRules: GatewayRule[] = []) {
   const scope = scopeFor(model, base, cfg, principal, gatewayRules);
-  if (scope.unenforceable.length) throw new ScopeError(`Access denied: this table cannot enforce ${scope.unenforceable.map((p) => p.id).join(", ")}. Choose a compatible table or ask the model owner to add the required relationship.`);
+  if (scope.unenforceable.length) throw new ScopeError(`Access denied: ${base} cannot enforce ${scope.unenforceable.map((p) => p.id).join(", ")}, the rule that limits which rows you see. Ask the model owner to link this table to it.`);
   return scope;
 }
 /** Discovery queries run over the same base-table scope as the chart. */

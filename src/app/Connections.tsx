@@ -263,7 +263,7 @@ export function Connections({ sources, activeId, sandboxMode = false, onSelect, 
   return (
     <div className="explore">
       <h1>Connections</h1>
-      <p className="lede">Connect your semantic layer, check your workspace, and bring your team’s metrics together.</p>
+      <p className="lede">Connect your data first. Then, if you like, connect an AI assistant or set up your team’s workspace.</p>
       {sandboxMode && (
         <div className="sandbox-readonly-note" role="status">
           <strong>Public Sandbox (Read-Only Connections)</strong>
@@ -273,10 +273,6 @@ export function Connections({ sources, activeId, sandboxMode = false, onSelect, 
           </p>
         </div>
       )}
-      {canAdmin && !sandboxMode && <WorkspaceSetup refreshKey={sources} />}
-      {canAdmin && !sandboxMode && <ClaudeConnection key={`claude:${activeId}`} source={activeId} label={sources.find(s => s.id === activeId)?.label ?? "your source"} />}
-      {canAdmin && !sandboxMode && <ChatgptConnection key={`chatgpt:${activeId}`} source={activeId} label={sources.find(s => s.id === activeId)?.label ?? "your source"} principals={principals} />}
-
       <div className="ex-head-row">
         <h4 className="ex-h" style={{ margin: 0 }}>Sources</h4>
         <button className="link" onClick={onRefresh}>Refresh</button>
@@ -406,6 +402,11 @@ export function Connections({ sources, activeId, sandboxMode = false, onSelect, 
       ) : (
         <p className="tbl-body-p">Connect your warehouse with a read-only account. We test each connection before saving it. Leave saved credentials blank when editing to keep them.</p>
       )}
+
+      {/* Data sources come first: connecting data is why most people open this page. Assistants and setup follow. */}
+      <WorkspaceSetup refreshKey={sources} />
+      <ClaudeConnection key={`claude:${activeId}`} source={activeId} label={sources.find(s => s.id === activeId)?.label ?? "your source"} />
+      <ChatgptConnection key={`chatgpt:${activeId}`} source={activeId} label={sources.find(s => s.id === activeId)?.label ?? "your source"} principals={principals} />
 
       <h4 className="ex-h">AI agent</h4>
       <p className="tbl-body-p">Enable story review, explanations, and reference imports with an Anthropic, OpenAI, Gemini, or OpenAI-compatible API key. Credentials stay on your server.</p>

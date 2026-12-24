@@ -150,6 +150,15 @@ export function Kpi({ label, metricSlug, series, options, onOptions, format, gra
   const fmt = format ?? ((n: number) =>
     Math.abs(n) >= 1000 ? d3.format(".4~s")(n).replace("G", "B") : d3.format(",.3~f")(n));
   const period = (v: unknown) => v instanceof Date && Number.isFinite(+v) ? v.toISOString().slice(0, 10) : String(v ?? "").slice(0, 10);
+  // The ends of the sparkline, named the way the period reads ("Mar 2026"), not as the bucket's first day.
+  const rangeLabel = (v: unknown) => {
+    const iso = period(v), date = new Date(`${iso}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !Number.isFinite(+date)) return iso;
+    if (grain === "month") return date.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+    if (grain === "quarter") return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
+    if (grain === "year") return String(date.getUTCFullYear());
+    return iso;
+  };
 
   return (
     <div className="kpi">
@@ -250,9 +259,9 @@ export function Kpi({ label, metricSlug, series, options, onOptions, format, gra
       {!!gaps.length && !(o.showRange && points.length > 1) && <span className="spark-missing" title={gapDescription}>{gapLabel}</span>}
       {o.showRange && points.length > 1 && (
         <div className="spark-range" title={`${valid.length} numeric observations. ${gapDescription ? `${gapDescription} ` : ""}Period completeness is not declared by the source.`}>
-          <span>{period(points[0].x)}</span>
+          <span title={period(points[0].x)}>{rangeLabel(points[0].x)}</span>
           {!!gaps.length && <span className="spark-missing" title={gapDescription}>{gapLabel}</span>}
-          <span>{period(points.at(-1)!.x)}</span>
+          <span title={period(points.at(-1)!.x)}>{rangeLabel(points.at(-1)!.x)}</span>
         </div>
       )}
 

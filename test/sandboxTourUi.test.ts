@@ -324,7 +324,7 @@ describe("Guided 4-Step Sandbox Tour & Clean Preview Mode UI", () => {
       }),
     );
     expect(editModeHtml).toContain("EDIT MODE");
-    expect(editModeHtml).toContain("Improve &amp; Arrange");
+    expect(editModeHtml).toContain('aria-label="Improve with AI"');
     expect(editModeHtml).toContain("Not saved yet");
     expect(editModeHtml).toContain('aria-label="Preview dashboard"');
   });

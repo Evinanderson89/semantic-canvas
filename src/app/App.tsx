@@ -34,8 +34,7 @@ import { AgentQuestions } from "./AgentQuestions.tsx";
 import { AgentChat } from "./AgentChat.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { MetricRegistry, DataModel } from "./Explore.tsx";
-import { Connections, type Principal, type RlsPolicy, type SourceInfo } from "./Connections.tsx";
-import { Modeler } from "./Modeler.tsx";
+import type { Principal, RlsPolicy, SourceInfo } from "./Connections.tsx";
 import { SpreadsheetImport, quickImportSampleWorkbook } from "./SpreadsheetImport.tsx";
 import {
   canSwitchToSaasSource,
@@ -60,7 +59,6 @@ import { applyLayout } from "../canvas/layouts.ts";
 import { prepareNewTile } from "../suggest/prepareTile.ts";
 import { downloadPng, downloadSvg, slugForFilename } from "./export.ts";
 import { ExecutiveDigestDialog, YamlCodeSyncDialog, OperationsAuditDialog } from "./CommercialDrawers.tsx";
-import { SemanticCoachDialog } from "./SemanticCoach.tsx";
 import { CommandPalette, type PaletteItem } from "./CommandPalette.tsx";
 import { metricOf, calendarOf, prettifyModelName, todayOf, type Model } from "../semantic/model.ts";
 import type { DashboardSpec, TileSpec } from "../compiler/spec.ts";
@@ -76,11 +74,22 @@ import type { DatePreset, FilterValue } from "../compiler/spec.ts";
 
 import { DistributeDialog } from "./DistributeDialog.tsx";
 import { demoDashboard, demoDashboardAvailable } from "../suggest/demo.ts";
-import { ReferenceImport } from "./ReferenceImport.tsx";
 import { TabStrip } from "./TabStrip.tsx";
 import { FilterControl, FilterDesigner, filterTileSize } from "./FilterControls.tsx";
 import { linkedSource, parseLink, stripLink } from "./link.ts";
 import { buildShareUrl, parseShareLink, resolveStarterName, stripShareLink } from "./shareLink.ts";
+
+// Screens off the main path load when first opened, so the first paint does not carry them.
+function deferred<P extends object>(load: () => Promise<React.ComponentType<P>>, fallback: React.ReactNode) {
+  const Loaded = React.lazy(async () => ({ default: await load() }));
+  return function Deferred(props: P) { return <React.Suspense fallback={fallback}><Loaded {...(props as any)} /></React.Suspense>; };
+}
+const screenLoading = <p className="conn-meta" role="status" style={{ padding: 24 }}>Loading…</p>;
+const Connections = deferred(() => import("./Connections.tsx").then((m) => m.Connections), screenLoading);
+const Modeler = deferred(() => import("./Modeler.tsx").then((m) => m.Modeler), screenLoading);
+const SemanticCoachDialog = deferred(() => import("./SemanticCoach.tsx").then((m) => m.SemanticCoachDialog), null);
+const ReferenceImport = deferred(() => import("./ReferenceImport.tsx").then((m) => m.ReferenceImport), null);
+
 
 const GRAINS = ["day", "week", "month", "quarter", "year"];
 
@@ -217,6 +226,7 @@ export function App() {
   const [viewPreview, setViewPreview] = useState<LibraryItem | null>(null);
   const [viewPickError, setViewPickError] = useState(""), [viewPickBusy, setViewPickBusy] = useState(false);
   const [principals, setPrincipals] = useState<Principal[]>([]);
+  const [defaultWho, setDefaultWho] = useState<string | null>(null);
   const [policies, setPolicies] = useState<RlsPolicy[]>([]);
   const [asWho, setAsWho] = useState<string>(() => {
     try { return localStorage.getItem("sc:principal") ?? ""; } catch { return ""; }
@@ -305,6 +315,7 @@ export function App() {
         } else if (!sourceRef.current) {
           sourceRef.current = d.active ?? "";
         }
+        setDefaultWho(d.defaultPrincipal ?? null);
         if (localStorage.getItem("sc:principal") === null && d.defaultPrincipal) {
           asWhoRef.current = d.defaultPrincipal; setAsWho(d.defaultPrincipal);
           localStorage.setItem("sc:principal", d.defaultPrincipal);
@@ -1870,19 +1881,10 @@ export function App() {
                   {GRAINS.map((g) => <option key={g} value={g}>{g === "day" ? "Daily" : g[0].toUpperCase() + g.slice(1) + "ly"}</option>)}
                 </select>
               </label>
-              {(!canvas.locked || dashId || !session.canEdit) && (
+              {/* A dashboard that was never saved says so once, in the mode bar below; this status reports changes and saves. */}
+              {(!canvas.locked || dashId || !session.canEdit) && (!session.canEdit || saving || dirty || dashId) && (
                 <span className={"save-status" + (dirty ? " dirty" : "")} role="status">
-                  {!session.canEdit
-                    ? "Viewer access"
-                    : saving
-                      ? "Saving…"
-                      : dirty
-                        ? "Unsaved changes"
-                        : dashId
-                          ? "Saved"
-                          : templateId
-                            ? "Starter copy — unsaved"
-                            : "Not saved yet"}
+                  {!session.canEdit ? "Viewer access" : saving ? "Saving…" : dirty ? "Unsaved changes" : "Saved"}
                 </span>
               )}
               <button
@@ -1958,6 +1960,7 @@ export function App() {
               dashId={dashId}
               revision={revision}
               isStarterCopy={Boolean(templateId)}
+              viewingAs={session.mode !== "team" && asWho && defaultWho && asWho !== defaultWho ? principals.find((p) => p.id === asWho)?.name ?? asWho : null}
               handoff={handoff}
               handoffMode={handoffMode}
               aiRedesign={aiRedesign}
@@ -2408,13 +2411,13 @@ export function Entry({
         Ask a question, or <em>drop your data.</em>
       </h2>
       <p className="lede">
-        Every chart compiles straight from governed metrics—never guessed formulas. Type what you want to see, or drop an Excel sheet, CSV, sketch, or PDF.
+        Every chart is built from metrics your team has defined, so the numbers match everywhere. Type what you want to see, or drop an Excel sheet, CSV, sketch, or PDF.
       </p>
 
       <div className="model-summary">
         <span className="dot ready" />
         <span>{displaySource}</span>
-        <span>· {Object.keys(model.metrics).length} governed metrics ready</span>
+        <span>· {Object.keys(model.metrics).length} defined metrics ready</span>
         {model.hygieneNotes && model.hygieneNotes.length > 0 ? (
           <span className="hygiene-provenance-pill static" title={model.hygieneNotes.join("\n")}>
             ✓ {model.hygieneNotes.length} {model.hygieneNotes.length === 1 ? "data fix" : "data fixes"} verified
@@ -2507,9 +2510,9 @@ export function Entry({
             disabled={worldBusy !== null}
             onClick={() => (onOpenSaasStory ? onOpenSaasStory() : submitQuestion())}
           >
-            <span className="starter-card-kicker">LIVE WAREHOUSE</span>
+            <span className="starter-card-kicker">SAMPLE DASHBOARD</span>
             <h3>SaaS Revenue &amp; Story</h3>
-            <p>Explore governed MRR, retention, KPI story arcs, and Broadside poster views.</p>
+            <p>See recurring revenue and retention as a dashboard, a written summary, and a one-page poster.</p>
           </button>
         </article>
 
@@ -2526,13 +2529,13 @@ export function Entry({
                   : submitQuestion()
             }
           >
-            <span className="starter-card-kicker">MESSY EXCEL CLEANER</span>
+            <span className="starter-card-kicker">CLEAN UP A SPREADSHEET</span>
             <h3>
               {worldBusy === "roastery-2tab-xlsx"
                 ? "Cleaning 2-Tab Excel…"
                 : "Specialty Coffee 2-Tab Excel"}
             </h3>
-            <p>Auto-strips title rows, Grand Totals, and duplicate-ID fan-out in DuckDB.</p>
+            <p>Removes title rows and totals, and catches duplicate IDs that would double-count your numbers.</p>
           </button>
         </article>
 
@@ -2543,9 +2546,9 @@ export function Entry({
             aria-label="Recreate from reference"
             onClick={onReference}
           >
-            <span className="starter-card-kicker">REFERENCE &amp; PLAYGROUND</span>
+            <span className="starter-card-kicker">COPY AN EXISTING REPORT</span>
             <h3>Recreate from Reference</h3>
-            <p>Map a screenshot, sketch, PDF, or 1-click sample blueprint onto governed metrics.</p>
+            <p>Upload a screenshot, sketch, or PDF and rebuild it with your own metrics.</p>
           </button>
           {onDemo && (
             <button type="button" className="link starter-sub-action" onClick={onDemo}>

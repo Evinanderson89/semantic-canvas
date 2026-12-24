@@ -19,7 +19,7 @@ test("a compact KPI keeps its data check, trend and date range readable", async 
   const card = page.locator(".node .tile"), kpi = card.locator(".kpi");
   await expect(kpi.locator(".kpi-value")).toHaveText("102.8%");
   await expect(kpi.locator(".spark-range")).toContainText("Missing values");
-  await expect(kpi.locator(".spark-range")).toContainText("2026-08-01");
+  await expect(kpi.locator(".spark-range")).toContainText("Aug 2026");
   for (const mode of ["edit", "preview"] as const) {
     if (mode === "preview") await page.getByRole("button", { name: "Preview dashboard", exact: true }).click();
     await expect(card.getByRole("button", { name: "1 data check to review", exact: true })).toBeVisible();
@@ -61,7 +61,7 @@ test("story arrangement keeps wrapped KPI content inside its card", async ({ pag
   const card = page.locator(".node .tile"), kpi = card.locator(".kpi");
   await expect(kpi.locator(".kpi-value")).toHaveText("102.8%");
   await expect(kpi.locator(".spark-range")).toContainText("Missing values");
-  await expect(kpi.locator(".spark-range")).toContainText("2026-08-01");
+  await expect(kpi.locator(".spark-range")).toContainText("Aug 2026");
   for (const mode of ["edit", "preview"] as const) {
     if (mode === "preview") await page.getByRole("button", { name: "Preview dashboard", exact: true }).click();
     await expect(card.getByRole("button", { name: "1 data check to review", exact: true })).toBeVisible();

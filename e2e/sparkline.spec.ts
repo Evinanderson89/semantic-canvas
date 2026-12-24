@@ -59,7 +59,7 @@ test("missing latest value remains unknown without a fabricated final sparkline 
   await expect(card.locator("svg.spark")).not.toHaveAccessibleName(/periods were not returned/);
   await expect(card.locator(".kpi-delta")).toHaveText("no comparison");
   await expect(card.locator(".spark-observation")).toHaveCount(0);
-  await expect(card.locator(".spark-range")).toContainText("2024-03-01");
+  await expect(card.locator(".spark-range")).toContainText("Mar 2024");
   const svg = card.locator("svg.spark"), box = (await svg.boundingBox())!;
   await svg.hover({ position: { x: box.width - 2, y: 20 } });
   await expect(card.locator(".spark-tip b")).toHaveText("No data");

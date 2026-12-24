@@ -332,6 +332,15 @@ const ROLE_META: Record<SpreadsheetColumnRole, { label: string; badge: string; n
   category: { label: "🏷️ Filter / Group", badge: "role-category", next: "metric" },
 };
 
+/**
+ * Display only: a long run of digits in a metric column reads with thousands separators ($48200 → $48,200).
+ * Identifiers, dates and anything already grouped are shown exactly as the file has them.
+ */
+export function previewCell(cell: string, column: SpreadsheetColumnProfile | undefined, chosenRole?: SpreadsheetColumnRole): string {
+  if (!column || (chosenRole ?? column.role) !== "metric" || (column.sqlType !== "DOUBLE" && column.sqlType !== "BIGINT")) return cell;
+  return /^[-+(]?\s*[$€£¥₹]?\s*\d{4,}(?:\.\d+)?\s*%?\)?$/.test(cell.trim()) ? cell.replace(/\d{4,}/, (digits) => Number(digits).toLocaleString("en-US")) : cell;
+}
+
 const GRAIN_CHIPS = [
   "One sale or order",
   "One customer or account",
@@ -390,6 +399,8 @@ export function SpreadsheetImport({
   const [joins, setJoins] = useState<SpreadsheetDetectedJoin[]>([]);
   const [label, setLabel] = useState("");
   const [grain, setGrain] = useState("");
+  const [customGrain, setCustomGrain] = useState(false);
+  const grainIsCustom = customGrain || (grain !== "" && !GRAIN_CHIPS.includes(grain));
   const [timeColumn, setTimeColumn] = useState<string>("");
   const [reportingLag, setReportingLag] = useState<number>(0);
   const [roles, setRoles] = useState<Record<string, SpreadsheetColumnRole>>({});
@@ -575,7 +586,7 @@ export function SpreadsheetImport({
     : 0;
 
   return (
-    <StudioDialog title="Drop an Excel or CSV spreadsheet" onClose={onClose} className="sheet-import-dialog">
+    <StudioDialog title={preview ? "Review your spreadsheet" : "Drop an Excel or CSV spreadsheet"} onClose={onClose} className="sheet-import-dialog">
       <div className="sheet-import-body">
         <input
           ref={inputRef}
@@ -781,7 +792,7 @@ export function SpreadsheetImport({
                   {shownRows.map((row, rIdx) => (
                     <tr key={rIdx}>
                       {row.map((cell, cIdx) => (
-                        <td key={cIdx}>{cell || <span className="muted">—</span>}</td>
+                        <td key={cIdx}>{cell ? previewCell(cell, shownColumns[cIdx], shownColumns[cIdx] && isPrimarySheet ? roles[shownColumns[cIdx].name] : undefined) : <span className="muted">—</span>}</td>
                       ))}
                     </tr>
                   ))}
@@ -793,27 +804,33 @@ export function SpreadsheetImport({
 
             <div className="sheet-questions">
               <div className="sheet-q-card">
-                <label htmlFor="sheet-grain">1. What is one row in this sheet?</label>
-                <div className="sheet-q-chips">
+                <span className="sheet-q-label" id="sheet-grain-label">1. What is one row in this sheet?</span>
+                <div className="sheet-q-chips" role="group" aria-labelledby="sheet-grain-label">
                   {GRAIN_CHIPS.map((chip) => (
                     <button
                       key={chip}
                       type="button"
                       className="sheet-q-chip"
-                      aria-pressed={grain === chip}
-                      onClick={() => setGrain(chip)}
+                      aria-pressed={!customGrain && grain === chip}
+                      onClick={() => { setCustomGrain(false); setGrain(chip); }}
                     >
                       {chip}
                     </button>
                   ))}
+                  <button type="button" className="sheet-q-chip" aria-pressed={grainIsCustom} onClick={() => setCustomGrain(true)}>Something else…</button>
                 </div>
-                <input
-                  id="sheet-grain"
-                  className="txt"
-                  value={grain}
-                  onChange={(e) => setGrain(e.target.value)}
-                  placeholder="e.g. One sale or invoice"
-                />
+                {/* The text box appears only for an answer the choices do not cover; otherwise it repeated the selected choice. */}
+                {grainIsCustom && (
+                  <input
+                    id="sheet-grain"
+                    className="txt"
+                    aria-labelledby="sheet-grain-label"
+                    autoFocus={customGrain}
+                    value={grain}
+                    onChange={(e) => setGrain(e.target.value)}
+                    placeholder="e.g. One sale or invoice"
+                  />
+                )}
               </div>
 
               <div className="sheet-q-card">
@@ -863,7 +880,7 @@ export function SpreadsheetImport({
 
             <div className="sheet-footer">
               <span className="muted sm">
-                Ready to govern <b>{metricCount + 1} metrics</b>
+                Creates <b>{metricCount} {metricCount === 1 ? "metric" : "metrics"}</b> and a row count
                 {sheets && sheets.length > 1 ? ` across ${sheets.length} sheets` : ""}
                 {includedJoinCount > 0 ? ` (${includedJoinCount} auto-join${includedJoinCount === 1 ? "" : "s"})` : ""}
                 {" "}· {sandboxMode ? "Isolated to your temporary sandbox session" : "Stored in your workspace DuckDB"}

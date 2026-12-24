@@ -2,6 +2,12 @@
 
 **Open-source governed BI studio (MIT)** that turns spreadsheets, SQL warehouses, or semantic YAML (`duckglue`, `dbt`, `cube`, `snowflake-semantic`) into parameterized SQL and three synchronized publication views: an interactive **Dashboard**, a narrative **Executive Story**, and a **Broadside Infographic**.
 
+**In one minute:** point Semantic Canvas at a spreadsheet or a warehouse, and it builds dashboards from metrics defined once, so the same number means the same thing on every chart.
+
+- **Drop in a messy spreadsheet** and it removes title rows and totals, and warns before a join double-counts.
+- **Every chart shows where its number came from**, and incomplete periods are drawn as incomplete.
+- **One dashboard, three formats:** an interactive dashboard, a written summary, and a one-page poster.
+
 - **Try it live (zero install):** [Public Sandbox](https://sandbox-production-357b5956.up.railway.app) (pre-loaded DuckDB sample warehouse + session-isolated `.xlsx`/`.csv` upload)
 - **Interactive Tour & Architecture:** [semanticcanvas.ai](https://semanticcanvas.ai)
 - **Self-host in 60 seconds:** `docker compose up --build -d`
