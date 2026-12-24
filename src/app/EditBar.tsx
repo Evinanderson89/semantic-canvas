@@ -169,10 +169,10 @@ export function EditBar({ canvas, model, onCanvas, zoom, onZoom, onFit, selected
         </div>}
       </Popover>
 
-      {tiles.length > 0 && <button className="primary" aria-label="Improve with AI" onClick={onRedesign}>Improve</button>}
+      {/* The numbered step in the mode bar is the same action; this copy shows only where that bar's steps are hidden (narrow screens). */}
+      {tiles.length > 0 && <button className="primary improve-compact" aria-label="Improve with AI" onClick={onRedesign}>Improve</button>}
       {beautify}
       <span className="spacer" />
-      <button className="lock" onClick={() => onCanvas({ ...canvas, locked: true })} title="View without editing controls">Preview</button>
       {sel.length > 0 && <div className="selection-tools">
       <span className="selinfo">{sel.length} selected</span>
       <button className="tgl" onClick={() => patch(t => ({ ...t, pinned: !sel.every(t => t.pinned) }))}>{sel.every(t => t.pinned) ? "Unpin" : "Pin position"}</button>

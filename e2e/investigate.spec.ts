@@ -172,9 +172,9 @@ test("deep-links open KPI Story Builder and messy sample workbooks in one click"
   await expect(dialog.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
 
   await page.goto("/?sample=messy-roastery-pnl");
-  const sheetDialog = page.getByRole("dialog", { name: "Drop an Excel or CSV spreadsheet", exact: true });
+  const sheetDialog = page.getByRole("dialog", { name: "Review your spreadsheet", exact: true });
   await expect(sheetDialog).toBeVisible();
-  await expect(sheetDialog).toContainText("Coffee Roastery Board P&L");
+  await expect(sheetDialog.getByLabel("Workspace display name", { exact: true })).toHaveValue("Coffee Roastery Board P&L");
   await expect(sheetDialog.locator(".sheet-cleaning-banner")).toContainText("Skipped 2 leading title/banner rows");
   await expect(sheetDialog.locator(".sheet-cleaning-banner")).toContainText("Unpivoted 6 wide period columns");
 });

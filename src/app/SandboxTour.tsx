@@ -167,6 +167,7 @@ export function DashboardModeBar({
   dashId,
   revision,
   isStarterCopy = false,
+  viewingAs,
   handoff,
   handoffMode,
   aiRedesign,
@@ -185,6 +186,8 @@ export function DashboardModeBar({
   dashId: string | null;
   revision: number;
   isStarterCopy?: boolean;
+  /** The role whose row access limits every number shown, when it is not the default one. The picker lives at the foot of the sidebar; this says so where the numbers are. */
+  viewingAs?: string | null;
   handoff: boolean;
   handoffMode: PresentationMode;
   aiRedesign: boolean;
@@ -203,6 +206,7 @@ export function DashboardModeBar({
     return (
       <div className="document-state-bar preview" aria-label="Dashboard mode">
         <span className="mode-label">{!canEdit ? "VIEWER" : "PREVIEW"}</span>
+        {viewingAs && <span className="viewing-as-chip" title="Numbers on this dashboard are limited to what this role can see.">Viewing as {viewingAs}</span>}
         <div className="journey-bar preview-views" role="group" aria-label="Presentation view">
           <button
             type="button"
@@ -290,11 +294,12 @@ export function DashboardModeBar({
             className="journey-step"
             disabled={!hasTiles}
             aria-pressed={aiRedesign}
+            aria-label="Improve with AI"
             title="Open the before/after AI & deterministic redesign studio"
             onClick={onOpenRedesign}
           >
             <span className="journey-num">1</span>
-            Improve &amp; Arrange
+            Improve
           </button>
         )}
         <button
@@ -322,9 +327,14 @@ export function DashboardModeBar({
       </div>
       <span className="state-version">
         <strong>
-          {dashId ? `Saved version ${revision}` : isStarterCopy ? "Starter copy — unsaved" : "Not saved yet"}
+          {dashId ? `Saved version ${revision}` : "Not saved yet"}
         </strong>
       </span>
+      {viewingAs && (
+        <span className="viewing-as-chip" title="Numbers on this dashboard are limited to what this role can see. Change the role at the bottom of the sidebar.">
+          Viewing as {viewingAs}
+        </span>
+      )}
       {hygieneCount > 0 && (
         <button
           type="button"

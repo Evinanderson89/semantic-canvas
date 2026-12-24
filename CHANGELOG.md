@@ -14,6 +14,16 @@
 - **PostgreSQL connector:** an idle connection dropped by the server no longer crashes the process; `DATE` values keep their calendar day in every process time zone.
 - **Spreadsheet import:** a row is treated as a subtotal only when its label is a bare Total/Subtotal or its numbers add up to the rows above it, so customers such as "Total Wine & More" are kept; files past 25,000 rows say so in the cleaning notes; a date column with days above 12 in first position is read as day/month/year throughout.
 
+### Usability
+- **Dashboard header:** title and actions share one row; the command palette is an icon there. One "Improve" (the numbered step), one Preview control (the Edit/Preview switch), and one "Not saved yet" message.
+- **Acting role:** when the role is not the default, the mode bar shows "Viewing as …", since it limits every number on the page.
+- **KPI sparklines** label their ends as periods ("Mar 2026"), with the exact date on hover.
+- **Spreadsheet review:** the dialog is titled "Review your spreadsheet" once a file is loaded, metric cells show thousands separators, the grain question has one control (a text box appears only for "Something else…"), and the footer says "Creates N metrics and a row count".
+- **Connections** lists data sources and "Add a source" first; assistants and workspace setup follow.
+- **Home** copy and the README opener describe outcomes in plain words.
+- **Access message:** a table that cannot apply a row rule names the table and what to ask for, in two sentences.
+- **First load:** Connections, Modeler and reference import load on demand (main script 1,622 kB → 1,502 kB).
+
 ## v0.3.6 (2026-11-26)
 
 ### Per-Visitor Sandbox Isolation, Concurrency & Enterprise Security Hardening (`src/security/`, `src/server.ts`, `src/store/store.ts`)

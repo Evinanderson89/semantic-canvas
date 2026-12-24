@@ -61,7 +61,7 @@ test("new canvases remain readable in a compact window and appearance persists",
   expect(save.y + save.height).toBeLessThanOrEqual(inspector.y);
   expect(dock.x + dock.width).toBeLessThanOrEqual(inspector.x);
   await page.getByRole("button", { name: "Close inspector", exact: true }).click();
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByRole("button", { name: "Preview dashboard", exact: true }).click();
   await expect(page.getByRole("button", { name: "Edit dashboard", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit dashboard", exact: true }).click();
   await expect(page.getByRole("button", { name: "Canvas settings" })).toBeVisible();

@@ -2393,7 +2393,7 @@ button.primary:not(.icon), .agent-chat-msg.user { color:var(--panel); }
   flex-direction:column;
   gap:8px;
 }
-.sheet-q-card label{
+.sheet-q-card label,.sheet-q-card .sheet-q-label{
   font-size:12px;
   font-weight:650;
   color:var(--ink);
@@ -3916,3 +3916,11 @@ button.primary:not(.icon), .agent-chat-msg.user { color:var(--panel); }
     min-height:180px !important;
   }
 }
+
+/* ---------------------------------------------------- usability pass -- */
+/* One "Improve" on wide screens: the numbered step in the mode bar. The edit bar's copy returns where those steps are hidden. */
+@media (min-width: 961px){ .editbar button.primary.improve-compact{display:none !important} }
+/* The dashboard header keeps the command palette as an icon so title and actions share one row. */
+.canvas-head .cmdk-trigger .cmdk-trigger-label,.canvas-head .cmdk-trigger kbd{display:none}
+.canvas-head .cmdk-trigger{padding:4px 8px}
+.viewing-as-chip{display:inline-flex;align-items:center;flex:none;padding:1px 8px;border-radius:999px;border:1px solid var(--warn,#b7791f);color:var(--warn,#b7791f);font-weight:600;font-size:11px;white-space:nowrap}
