@@ -176,6 +176,7 @@ describe("Executive Digest, Verified Brief Bundle & Metric Drivers", () => {
       const digest = await generateExecutiveDigest(customModel, conn, spec, {
         role: "editor",
         principal: "exec-board@company.test",
+        scope: () => [],
       });
 
       expect(digest.title).toBe("Board Operating Review");

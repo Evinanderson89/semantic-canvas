@@ -72,13 +72,17 @@ describe("compileTile", () => {
     const sql = compileTile(model, conn,
       tile({ metrics: ["revenue", "live_revenue"], dimensions: ["month:sold_on"] }) as TileSpec);
     expect(sql).toContain("WITH g0 AS");
-    expect(sql).toContain("FULL OUTER JOIN g1 ON g0.\"sold_on_month\" IS NOT DISTINCT FROM g1.\"sold_on_month\"");
+    // Stacked and regrouped on the dimension, never a FULL OUTER JOIN on IS NOT DISTINCT FROM (PostgreSQL and BigQuery refuse it).
+    expect(sql).toContain("UNION ALL");
+    expect(sql).toContain('GROUP BY "sold_on_month"');
+    expect(sql).not.toContain("FULL OUTER JOIN");
   });
 
   it("cross joins the groups when there is no dimension to join on", () => {
     const sql = compileTile(model, conn,
       tile({ metrics: ["revenue", "live_revenue"] }) as TileSpec);
-    expect(sql).toContain("CROSS JOIN g1");
+    expect(sql).toContain("UNION ALL");
+    expect(sql).not.toContain("GROUP BY");
     expect(sql).not.toContain("USING");
   });
 

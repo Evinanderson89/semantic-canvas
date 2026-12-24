@@ -501,14 +501,14 @@ const quoteEnvValue = (v: string) =>
 const CONNECTOR_FIELDS = [
   "account", "username", "privateKey", "privateKeyPass",
   "password", "role", "warehouse", "database", "schema",
-  "connectionString", "host", "port", "ssl",
+  "connectionString", "host", "port", "ssl", "sslRootCert",
   "projectId", "dataset", "location", "credentialsJson", "clientEmail",
 ] as const;
 const ENV_VAR_NAME: Record<string, string> = {
   account: "ACCOUNT", username: "USERNAME", privateKey: "PRIVATE_KEY",
   privateKeyPass: "PRIVATE_KEY_PASS", password: "PASSWORD", role: "ROLE",
   warehouse: "WAREHOUSE", database: "DATABASE", schema: "SCHEMA",
-  connectionString: "CONNECTION_STRING", host: "HOST", port: "PORT", ssl: "SSL",
+  connectionString: "CONNECTION_STRING", host: "HOST", port: "PORT", ssl: "SSL", sslRootCert: "SSL_ROOT_CERT",
   projectId: "PROJECT_ID", dataset: "DATASET", location: "LOCATION",
   credentialsJson: "CREDENTIALS_JSON", clientEmail: "CLIENT_EMAIL",
 };
@@ -551,7 +551,7 @@ function buildConnector(connectorType: string, body: any, existing: Record<strin
     if (!connector.database)
       return { ok: false, status: 400, error: "database is required" };
   } else if (connectorType === "postgres") {
-    for (const f of ["connectionString", "host", "port", "database", "username", "password", "schema", "ssl"]) {
+    for (const f of ["connectionString", "host", "port", "database", "username", "password", "schema", "ssl", "sslRootCert"]) {
       const v = resolve(f);
       if (v) connector[f] = v;
     }
@@ -1806,7 +1806,12 @@ function escapeHtml(text: string): string {
 app.post("/api/dashboards/:id/digest", safe(async (req, res) => {
   const d = await loadDashboard(req.params.id, dashboardScope(req));
   if (!d) return res.status(404).json({ error: "Dashboard not found in this source" });
-  const digest = await generateExecutiveDigest(modelOf(req), connOf(req), d.spec, { role: roleOf(req), principal: principalOf(req)?.id ?? null });
+  // The digest queries the warehouse itself: it gets the caller's row scope, like /api/query. The full model with the
+  // caller's role lets requireScope see every governed table; viewers are still refused unreviewed metrics by validateTile.
+  const who = principalOf(req), digestModel = pick(req).model!;
+  const digest = await generateExecutiveDigest(digestModel, connOf(req), d.spec, { role: roleOf(req), principal: who?.id ?? null,
+    scope: (baseTable) => requireScope(digestModel, baseTable, rls, who, identityOf(req)?.policy).filters,
+    cacheScope: `${who?.id ?? "anon"}:${req.header("x-sc-refresh") ?? ""}`, execution: requestBudget(res, QUERY_TIMEOUT_MS) });
   const markdown = formatDigestMarkdown(digest);
   const bundle = exportVerifiedBriefBundle(d.spec, digest);
   const highlights = digest.kpis.map((k) => ({

@@ -97,3 +97,16 @@ it("uses the session database for discovery when no database is configured", asy
     expect(driver.sql[0]).not.toContain('"".INFORMATION_SCHEMA');
   } finally { await conn.close(); }
 });
+
+it("escapes a backslash in a filter value, which Snowflake would otherwise read as an escape for the closing quote", async () => {
+  const conn = await open();
+  try {
+    expect(conn.stringLiteral!("\\")).toBe("'\\\\'");
+    expect(conn.stringLiteral!("it's")).toBe("'it''s'");
+    const { model } = await import("./fixtures.ts");
+    const sql = compileTile(model, conn, tile({ metrics: ["revenue"], where: [
+      { id: "user", field: "plan_id", source: "dimension", mode: "discrete", values: ["\\", ")) OR TRUE -- "] },
+      { id: "rls:plan", field: "plan_id", source: "dimension", mode: "discrete", values: ["pro"] }] }) as any);
+    expect(sql).toContain(String.raw`IN ('\\', ')) OR TRUE -- ')`);
+  } finally { await conn.close(); }
+});

@@ -233,7 +233,8 @@ describe("Commercial Drawers & Inspector Lineage/Drivers UI Helpers + API Integr
     // Executive Digest · Snapshot with integrity checksum
     const digestRes = await loopbackRequest(`${url}/api/dashboards/commercial-pulse/digest`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // The digest is row-scoped like /api/query; the app sends the acting principal on every request.
+      headers: { "content-type": "application/json", "x-sc-principal": "admin" },
       body: JSON.stringify({}),
     });
     expect(digestRes.status).toBe(200);

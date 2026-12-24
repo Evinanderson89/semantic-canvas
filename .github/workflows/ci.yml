@@ -13,6 +13,17 @@ jobs:
   check:
     name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest
+    # A real PostgreSQL for test/postgresLive.test.ts: mocks cannot catch SQL the dialect refuses.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SC_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     strategy:
       fail-fast: false
       matrix:

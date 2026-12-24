@@ -139,6 +139,11 @@ export async function bigqueryConnector(opts: BigQueryOptions): Promise<Connecto
       const step = Math.trunc(n);
       return `DATE_ADD(CAST(${expr} AS DATE), INTERVAL ${step} ${unit.toUpperCase()})`;
     },
+    // GoogleSQL has no doubled-quote escape and reads backslash sequences; a quoted string may not hold a raw newline.
+    stringLiteral(value) {
+      return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n").replace(/\r/g, "\\r")}'`;
+    },
+    floatType: "FLOAT64",
     toTimezone(expr, timezone) {
       return `DATETIME(TIMESTAMP(${expr}), '${timezone.replace(/'/g, "''")}')`;
     },

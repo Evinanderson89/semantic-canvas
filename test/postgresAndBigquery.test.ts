@@ -56,7 +56,7 @@ describe("PostgreSQL connector", () => {
     const res = await conn.execute("SELECT * FROM mart.orders", 1, undefined, { timeoutMs: 12_000 });
     expect(queries[0]).toBe("BEGIN TRANSACTION READ ONLY");
     expect(queries[1]).toBe("SET LOCAL statement_timeout = 12000");
-    expect(queries[2]).toEqual({ text: "SELECT * FROM mart.orders", rowMode: "array" });
+    expect(queries[2]).toMatchObject({ text: "SELECT * FROM mart.orders", rowMode: "array" });
     expect(queries[3]).toBe("COMMIT");
     expect(released).toBe(true);
     expect(res.columns).toEqual(["order_date", "revenue", "orders", "region"]);

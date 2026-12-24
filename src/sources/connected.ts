@@ -6,6 +6,7 @@ import YAML from "yaml";
 import { z } from "zod";
 import { defaultDateIssue, LINEAGE_COLUMNS, type Column, type Metric, type Model, type Table, type TimeGrain } from "../semantic/model.ts";
 import { timeDimensionIssue } from "../semantic/duckglue.ts";
+import { expressionProblems } from "../modeler/proposals.ts";
 
 /**
  * The per-source overlay of tables Ingest registered ("Connected to Semantic
@@ -116,6 +117,10 @@ export function registrationEntry(body: z.infer<typeof registerSchema>, actor: s
 export function metricIssues(entry: Pick<ConnectedEntry, "dataset" | "table" | "metrics">): string | null {
   const table = entryTable(entry);
   for (const [name, m] of Object.entries(entry.metrics)) {
+    // A registration arrives from an editor (or Ingest acting as one), not from an administrator's model file:
+    // its SQL is held to the same closed vocabulary as a proposed metric, so it cannot reach files or other tables.
+    const problem = expressionProblems(table, m.expression, "Expression")[0];
+    if (problem) return `${name}: ${problem}`;
     const issue = timeDimensionIssue(name, entry.dataset, table, m.time_grains, m.time_dimension);
     if (issue) return issue;
   }

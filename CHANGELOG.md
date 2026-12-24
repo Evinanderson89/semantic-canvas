@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- **Executive digest row scope:** `POST /api/dashboards/:id/digest` now applies the caller's row-level security (and gateway policy) to every query it runs, as `/api/query` does. A tile whose table cannot enforce a policy is skipped with a caveat. `generateExecutiveDigest` requires a `scope` option, so a caller cannot omit it.
+- **Ingest metric expressions:** `POST /api/sources/:id/connected` (and publish) hold each metric expression to the same closed vocabulary as a proposed metric: one aggregate over the table's own columns. Subqueries, other tables, file and environment readers, and quoted or dollar-quoted identifiers are refused.
+- **Filter literals per dialect:** filter values are written with the connector's own string-literal rules. BigQuery and Snowflake read a backslash as an escape, so a value ending in one could previously close its literal and comment out the row-level predicate after it.
+- **PostgreSQL TLS:** `ssl: verify-full` verifies the server certificate (optionally against `sslRootCert`). `ssl: true` / `require` still encrypt without verifying, as libpq's `sslmode=require` does.
+
+### Correctness
+- **Digest headlines:** a chart broken down by a category is re-queried as its total. Segment rows are no longer added up, which summed rates (a 34% conversion rate read 346%) and counted distinct users once per segment.
+- **PostgreSQL and BigQuery SQL:** removed `SELECT * EXCLUDE`, `CAST(… AS DOUBLE)` and `FULL OUTER JOIN … IS NOT DISTINCT FROM` from compiled queries, and quoted hidden columns in the connector's dialect. Weekly/monthly charts, comparisons, ratios and metrics with different always-on filters now run on PostgreSQL; `test/postgresLive.test.ts` runs them on a real server in CI and compares each result with DuckDB.
+- **PostgreSQL connector:** an idle connection dropped by the server no longer crashes the process; `DATE` values keep their calendar day in every process time zone.
+- **Spreadsheet import:** a row is treated as a subtotal only when its label is a bare Total/Subtotal or its numbers add up to the rows above it, so customers such as "Total Wine & More" are kept; files past 25,000 rows say so in the cleaning notes; a date column with days above 12 in first position is read as day/month/year throughout.
+
 ## v0.3.6 (2026-11-26)
 
 ### Per-Visitor Sandbox Isolation, Concurrency & Enterprise Security Hardening (`src/security/`, `src/server.ts`, `src/store/store.ts`)
