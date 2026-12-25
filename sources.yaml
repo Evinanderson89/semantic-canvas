@@ -7,7 +7,7 @@
 # Everything downstream -- compiler, canvas, row-level security, cache -- is
 # source-agnostic, so adding a warehouse is config, not code.
 
-defaultPrincipal: admin      # who the UI acts as before anyone picks
+defaultPrincipal: admin # who the UI acts as before anyone picks
 
 # The embedded in-app agent (the chat panel, not the MCP port below) -- a
 # pluggable port like a data source is: provider + model here, credential
@@ -35,7 +35,14 @@ sources:
       type: duckdb
       lakeRoot: ./sample-data/lake
       poolSize: 4
-
+  - id: bluebird-roastery-board-revenue
+    label: Coffee Roastery Board P&L
+    adapter: duckglue
+    model: /tmp/scshot/models/authored/bluebird-roastery-board-revenue.yaml
+    connector:
+      type: duckdb
+      poolSize: 2
+      lakeRoot: /tmp/scshot/spreadsheets/bluebird-roastery-board-revenue
   # A Parquet lake in S3 (the same <lakeRoot>/<table>/**/*.parquet layout).
   # No key lives here: awsProfile names a profile in the server's
   # ~/.aws/config (an SSO login or a role_arn + source_profile entry), and the
