@@ -1,16 +1,43 @@
 # Semantic Canvas (`v0.3.6`)
 
-**Open-source governed BI studio (MIT)** that turns spreadsheets, SQL warehouses, or semantic YAML (`duckglue`, `dbt`, `cube`, `snowflake-semantic`) into parameterized SQL and three synchronized publication views: an interactive **Dashboard**, a narrative **Executive Story**, and a **Broadside Infographic**.
+**Drop in a messy spreadsheet. Get a dashboard you can trust.**
 
-**In one minute:** point Semantic Canvas at a spreadsheet or a warehouse, and it builds dashboards from metrics defined once, so the same number means the same thing on every chart.
+Semantic Canvas is an open-source (MIT) BI tool. Give it an Excel or CSV export, and it cleans the file, shows you exactly what it changed, and builds a dashboard from it. No AI key and nothing to install.
 
-- **Drop in a messy spreadsheet** and it removes title rows and totals, and warns before a join double-counts.
-- **Every chart shows where its number came from**, and incomplete periods are drawn as incomplete.
-- **One dashboard, three formats:** an interactive dashboard, a written summary, and a one-page poster.
+**[Try it on a messy sample →](https://sandbox-production-357b5956.up.railway.app/?sample=messy-roastery-pnl)** This opens the live sandbox on a board revenue export with title rows, a grand total and `#N/A` cells.
 
-- **Try it live (zero install):** [Public Sandbox](https://sandbox-production-357b5956.up.railway.app) (pre-loaded DuckDB sample warehouse + session-isolated `.xlsx`/`.csv` upload)
-- **Interactive Tour & Architecture:** [semanticcanvas.ai](https://semanticcanvas.ai)
-- **Self-host in 60 seconds:** `docker compose up --build -d`
+![The spreadsheet review step: a banner lists each cleanup, with the raw rows beside it](docs/images/spreadsheet-review.png)
+*The review step for the sample file. Every cleanup is listed, and the raw rows are one click away.*
+
+### What happens to your file
+
+- **Title and banner rows** above the real header are skipped.
+- **Total and subtotal rows** are removed so sums do not double-count. A row counts as a total only when its label or its numbers show it is one, so a customer called "Total Wine & More" stays in.
+- **Error cells** (`#N/A`, `#DIV/0!`, `#REF!`) are cleared.
+- **Month or quarter columns** (`Mar 2026`, `Apr 2026`, …) become one date column, so the data can be charted over time.
+- **Workbooks with several tabs** are joined where the keys match. A join that would count rows twice is flagged before it inflates a total.
+- **Nothing is silent.** Each change appears in the banner, and a file longer than 25,000 rows says that only the first 25,000 were imported.
+
+Answer three plain questions (what one row is, which column is the date, whether recent days are still settling) and you get this:
+
+![The dashboard built from the cleaned sample file](docs/images/spreadsheet-dashboard.png)
+*The dashboard built from that file. The same numbers can also be read as a written summary or a one-page poster.*
+
+### Use your own file
+
+- **In the sandbox:** open the [live sandbox](https://sandbox-production-357b5956.up.railway.app) and drop a `.xlsx` or `.csv` on the Home screen. Your upload is visible only to your browser session and is temporary. The sandbox is a public demo, so do not upload confidential data.
+- **On your own machine:** `docker compose up --build -d`, then open the app. Your files stay on your computer. See [Run it](#run-it).
+
+### Already have a warehouse or a semantic layer?
+
+Semantic Canvas also works as a governed BI layer for data teams:
+
+- **Sources:** DuckDB, PostgreSQL, BigQuery, Snowflake, SQLite, and Parquet/CSV lakes. DuckDB and PostgreSQL are tested against live engines in CI; BigQuery and Snowflake are tested with mocks so far.
+- **Metric definitions:** its own YAML (`duckglue`), dbt MetricFlow, Cube, or Snowflake semantic models. Each metric is compiled to SQL once, so the same number means the same thing on every chart.
+- **Three views of one query:** an interactive **Dashboard**, a narrative **Executive Story**, and a **Broadside Infographic**.
+- **Governance:** row-level security enforced on the server, and tools for Claude, ChatGPT and other MCP clients that go through the same rules.
+
+More: [interactive tour and architecture](https://semanticcanvas.ai) · [self-hosting](docs/self-hosting.md)
 
 ![Semantic Canvas v0.3.6 Dashboard Overview](docs/images/dashboard-overview.png)
 *Interactive Broadside dashboard (`$202.8k` Ending MRR, `102.8%` NRR, `$299.51` CAC) compiled locally against the sample DuckDB warehouse with partial-period hatching, goal thresholds, Global Date Window filtering, and 0 AI keys required.*
