@@ -177,9 +177,18 @@ export const TOOLS: ToolSpec[] = [
       choice: z.string().optional().describe("The metric name the person picked. Only pass what they told you; never choose for them"),
       source: sourceSpec, principal: principalSpec,
     },
-    handler: async ({ question, choice, source, principal }) => choice
-      ? api("/api/questions/choose", { method: "POST", body: { question, metric: choice }, source, principal })
-      : api("/api/questions/ask", { method: "POST", body: { question }, source, principal }),
+    handler: async ({ question, choice, source, principal }) => {
+      try {
+        return await (choice ? api("/api/questions/choose", { method: "POST", body: { question, metric: choice }, source, principal })
+          : api("/api/questions/ask", { method: "POST", body: { question }, source, principal }));
+      } catch (e: any) {
+        // The public sandbox records nothing, but it can still say which metric a question means.
+        if (!/disabled in the public sandbox/i.test(String(e?.message ?? e))) throw e;
+        const found = await api("/api/questions/resolve", { method: "POST", body: { question }, source, principal });
+        const picked = choice && found.candidates?.find((c: { name: string }) => c.name === choice);
+        return { ...found, ...(picked ? { status: "defined", metric: picked, basis: null } : {}), logged: false };
+      }
+    },
   },
   {
     name: "propose_metric",
@@ -188,9 +197,9 @@ export const TOOLS: ToolSpec[] = [
       name: z.string().max(64).describe("snake_case"), label: z.string().max(200), baseTable: z.string().max(128),
       expression: z.string().max(4000).describe("One aggregate, such as SUM(fct_orders.refund_amount)"),
       filter: z.string().max(4000).optional(), description: z.string().max(2000).describe("What it counts and what it leaves out, in plain words"),
-      questionId: z.string().max(100).optional(), source: z.string().describe("Source ID from list_sources"),
+      questionId: z.string().max(100).optional(), source: z.string().describe("Source ID from list_sources"), principal: principalSpec,
     },
-    handler: async ({ source, ...body }) => ({ ...await api(`/api/sources/${encodeURIComponent(source)}/metrics`, { method: "POST", body, source }), approved: false }),
+    handler: async ({ source, principal, ...body }) => ({ ...await api(`/api/sources/${encodeURIComponent(source)}/metrics`, { method: "POST", body, source, principal }), approved: false }),
   },
   {
     name: "ask_user",

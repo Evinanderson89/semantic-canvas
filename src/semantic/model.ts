@@ -166,7 +166,7 @@ export function rowCountMetric(model: Pick<Model, "tables">, table: string): Met
 export function metricOf(model: Pick<Model, "tables" | "metrics">, name: string | undefined): Metric {
   // A heading or text tile has no metrics; `metrics[0]` is undefined there and must read as "no metric", not throw.
   if (name == null) return undefined as unknown as Metric;
-  return (model.metrics[name] ?? (isRowCount(name) ? rowCountMetric(model, name.slice(ROW_COUNT_PREFIX.length)) : undefined)) as Metric;
+  return ((Object.hasOwn(model.metrics, name) ? model.metrics[name] : undefined) ?? (isRowCount(name) ? rowCountMetric(model, name.slice(ROW_COUNT_PREFIX.length)) : undefined)) as Metric;
 }
 
 export const isUnreviewedTable = (t: Table | undefined) => t?.connected?.status === "unreviewed";

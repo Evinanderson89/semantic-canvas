@@ -3931,7 +3931,7 @@ button.primary:not(.icon), .agent-chat-msg.user { color:var(--panel); }
 .question-check.changed{border-color:var(--neg)}
 .question-check .active-badge{margin-left:8px}
 .question-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.question-check .optcard{flex:1 1 220px;max-width:340px}
+.question-check .optcard{flex:1 1 220px;max-width:340px;align-self:stretch}
 .question-check .optcard small{display:block;margin-top:3px}
 .question-notices{display:flex;flex-direction:column;gap:8px;margin-bottom:22px}
 .question-notices .question-check{margin-top:0}
@@ -3940,3 +3940,6 @@ button.primary:not(.icon), .agent-chat-msg.user { color:var(--panel); }
 .question-options .tgl:hover{border-color:var(--accent)}
 .tile-unapproved{padding:5px 14px;font-size:11.5px;font-weight:600;color:#7a5400;background:color-mix(in srgb,#e0a800 18%,var(--surface));border-bottom:1px solid color-mix(in srgb,#e0a800 40%,transparent)}
 [data-theme="dark"] .tile-unapproved{color:#f0c75e}
+.tile-unapproved.compact{padding:1px 14px;font-size:10.5px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.question-check:focus{outline:none}
+.question-check:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

@@ -881,6 +881,12 @@ app.delete("/api/modeler/drafts/:id", safe(async (req, res) => {
 }));
 
 /** Write the model file and add (or refresh) the source that reads it. The draft stays, marked published, so it can be revised and republished. */
+const publishedNames = (sourceId: string) => { const model = sources.find((s) => s.id === sourceId)?.model; return new Set(model ? Object.keys(reviewedModel(model).metrics) : []); };
+/** Open questions are settled by whatever this publication made available, whichever route it came through. */
+async function questionsAnsweredBy(req: any, sourceId: string, before: Set<string>) {
+  const model = sources.find((s) => s.id === sourceId)?.model;
+  if (model) await questions.published(sourceId, model, [...publishedNames(sourceId)].filter((name) => !before.has(name)), personOf(req));
+}
 app.post("/api/modeler/drafts/:id/publish", safe(async (req, res) => {
   const d = await readDraft(String(req.params.id));
   if (!d) return res.status(404).json({ error: `no draft "${req.params.id}"` });
@@ -890,8 +896,10 @@ app.post("/api/modeler/drafts/:id/publish", safe(async (req, res) => {
     // Extending a source: the base model file is never touched; the additions go to an extension merged over it.
     const target = sources.find((s) => s.id === d.proposal.extends);
     if (!target) return res.status(404).json({ error: `the source this draft extends, ${d.proposal.extends}, is no longer configured` });
+    const before = publishedNames(target.id);
     const path = await writeExtension(target.id, proposalToExtension(d.proposal, { by: identityOf(req)?.name ?? actorOf(req), at: new Date().toISOString() }));
     const reload = await hotReload();
+    await questionsAnsweredBy(req, target.id, before);
     const published: Draft = { ...d, publishedAt: new Date().toISOString(), sourceId: target.id, updatedAt: new Date().toISOString() };
     await writeDraft(published);
     const source = sources.find((s) => s.id === target.id);
@@ -1601,7 +1609,7 @@ app.post("/api/sources/:sourceId/metrics/:name/publish", safe(async (req, res) =
   telemetry.log("audit.metric_published", { actor: actorOf(req), source: source.id, metric: name });
   await hotReload();
   const model = sources.find((s) => s.id === source.id)?.model, metric = model?.metrics[name] ?? null;
-  if (model && metric) await questions.published(source.id, model, metric, personOf(req));
+  if (model && metric) await questions.published(source.id, model, [name], personOf(req));
   res.json({ metric });
 }));
 
@@ -1618,6 +1626,7 @@ app.delete("/api/sources/:sourceId/metrics/:name", safe(async (req, res) => {
   await updateExtension(source.id, (ext) => { const { [name]: _gone, ...rest } = ext.metrics; return { ...ext, metrics: rest }; });
   telemetry.log("audit.metric_removed", { actor: actorOf(req), source: source.id, metric: name, published: m.reviewed !== false });
   await hotReload();
+  await questions.removed(source.id, name);
   res.json({ ok: true, name });
 }));
 
@@ -1675,9 +1684,11 @@ app.post("/api/sources/:sourceId/connected/:dataset/publish", safe(async (req, r
   const issue = metricIssues(entry);
   if (issue) return res.status(400).json({ error: issue });
   overlay.tables[existing.dataset] = entry;
+  const before = publishedNames(source.id);
   await writeOverlay(source.id, overlay);
   telemetry.log("audit.connected_published", { actor: actorOf(req), source: source.id, dataset: existing.dataset, metrics: Object.keys(body.metrics).length, publishedMetrics: Object.keys(body.metrics).filter(name => body.metrics[name].reviewed), withdrawnMetrics: Object.keys(body.metrics).filter(name => !body.metrics[name].reviewed && existing.metrics[name].reviewed) });
   await hotReload();
+  await questionsAnsweredBy(req, source.id, before);
   res.json(summarize(entry));
 }));
 

@@ -67,7 +67,8 @@ async function postWebhook(webhookUrl: string | undefined, body: Record<string, 
 /** Sent once, when enough different people have asked something no agreed metric answers. */
 export const sendQuestionWebhook = (webhookUrl: string | undefined, payload: { question: string; askers: number; source: string }) => postWebhook(webhookUrl, {
   event: "question.repeated" as const, ...payload,
-  text: `*[Semantic Canvas]* ${payload.askers} people have asked "${payload.question}" and there is no agreed metric for it.`,
+  // Slack reads <...> as mentions and links, and this text was typed by anyone who can ask a question.
+  text: `*[Semantic Canvas]* ${payload.askers} people have asked "${payload.question.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}" and there is no agreed metric for it.`,
 });
 
 export async function sendAlertWebhook(

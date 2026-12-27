@@ -4,16 +4,22 @@ People ask for things nobody has defined yet, and two people ask for the same th
 
 ## What happens when someone asks
 
-The words that name the measurement are matched against metric names, labels and synonyms (`src/questions/match.ts`). No language model is involved, so the same words always give the same result. Breakdowns ("by plan"), dates and filler are ignored.
+The words that name the measurement are matched against metric names, labels and synonyms (`src/questions/match.ts`). No language model is involved, so the same words always match the same metrics. Breakdowns ("by plan"), years and filler words are ignored.
 
 | Result | When | What the person sees |
 | --- | --- | --- |
-| Defined | One metric fits, or an earlier choice settles it | The metric it will use, its definition, and who chose it |
-| Ambiguous | Several fit, or one fits only part of the question | The candidates, to pick from |
+| Defined | A metric's name, label or synonym says exactly what was asked, or an earlier choice settles it | The metric it will use, its definition, and who chose it |
+| Ambiguous | Several fit, or the closest one is only a partial match | The candidates, to pick from |
 | Draft | Only an unpublished metric fits (editors and administrators) | The metric, marked not approved |
 | Undefined | Nothing fits | A way to log the question or define a metric, and what a dashboard would show instead |
 
-Matching is on words. "Refunds last month" and "what is our refund rate" are treated as the same question, so an administrator should check the wordings listed before settling one.
+Words that change the number stay part of the question. "Refunds", "refund rate", "how many refunds" and "average refund" are four different questions, and so are "spend" and "spend per customer". An earlier answer is reused only when the measurement is the same, so "customers not paying" never gets the answer to "paying customers".
+
+A request can name several metrics ("ending MRR and ARPU"). A suggested dashboard covers one table, so Canvas says which metric it leaves out.
+
+If a question is ambiguous, the first press of Build points at the choices. A second press builds the suggested dashboard, which is named on screen.
+
+Matching is on words, in any script, but the stemming and filler words are English. A question in another language matches only names and synonyms written in that language.
 
 ## Whose choice counts
 
@@ -27,7 +33,9 @@ If people picked different metrics, Canvas asks and shows how many picked each. 
 
 **Data & Metrics → Open questions** lists what no agreed metric answers. Editors see the questions and how many people asked. Administrators also see who. A question is flagged at three different people, and one `question.repeated` message is posted to `SC_ALERT_WEBHOOK_URL` when that is set.
 
-An editor can define a metric from the question; it follows the same checks as any [proposed metric](modeler.md#proposed-metrics-a-field-made-to-order). An administrator then approves it, uses a published metric instead, or dismisses the question. A dismissed question comes back if someone new asks.
+An editor can define a metric from the question; it follows the same checks as any [proposed metric](modeler.md#proposed-metrics-a-field-made-to-order). An administrator then approves it, uses a published metric instead, or dismisses the question. A dismissed question comes back if someone new asks, or if someone adds it again on purpose.
+
+Publishing also settles any open question the metric answers, whichever way it was published: because it was drafted for that question, because someone was already shown it, or because its wording matches. Removing a metric clears the answers that pointed at it.
 
 Everyone who asked is told on their home page, except the person who settled it:
 
@@ -39,7 +47,7 @@ The comparison is between definitions, not values. A different definition can gi
 
 ## AI and MCP
 
-`resolve_question` returns the same result to an assistant and logs undefined questions. `propose_metric` defines one, for editors and administrators. Assistants are told to name the metric they used and say when it is not approved. That is an instruction to the model, not something Canvas can enforce in its wording.
+`resolve_question` returns the same result to an assistant and logs undefined questions. `propose_metric` defines one, for editors and administrators. In the public sandbox, `resolve_question` still matches but logs nothing. Assistants are told to name the metric they used and say when it is not approved. That is an instruction to the model, not something Canvas can enforce in its wording.
 
 ## Storage
 
@@ -49,7 +57,7 @@ Records live in the dashboard database, per source, and are included in library 
 | --- | --- |
 | `POST /api/questions/resolve` `{ question }` | everyone |
 | `POST /api/questions/choose` `{ question, metric }` | everyone |
-| `POST /api/questions/ask` `{ question, noMatch? }` | everyone |
+| `POST /api/questions/ask` `{ question, noMatch?, reopen? }` | everyone |
 | `GET /api/questions/open` | editors, administrators |
 | `POST /api/questions/open/:id/answer` `{ metric }` | administrators |
 | `POST /api/questions/open/:id/dismiss` | administrators |

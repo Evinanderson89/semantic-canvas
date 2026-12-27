@@ -438,7 +438,8 @@ export const mutateActivity = (scope: ActivityScope, tileId: string, change: (ro
 });
 
 const readQuestionRows = async (source?: string) => (await conn().runAndReadAll(`SELECT body FROM question_records${source === undefined ? "" : " WHERE source_id = ?"} ORDER BY id`, source === undefined ? [] : [source]))
-  .getRows().map((row) => questionRecordSchema.parse(JSON.parse(String(row[0]))));
+  // One unreadable record must not stop everyone from asking.
+  .getRows().flatMap((row) => { try { return [questionRecordSchema.parse(JSON.parse(String(row[0])))]; } catch { return []; } });
 const writeQuestionRow = (r: QuestionRecord) => conn().run("INSERT OR REPLACE INTO question_records VALUES (?, ?, ?)", [r.id, r.source, JSON.stringify(questionRecordSchema.parse(r))]);
 export const listQuestionRecords = (source: string) => serialized(() => readQuestionRows(source));
 /** Reads and writes in one transaction, so two people asking at once are both counted. */

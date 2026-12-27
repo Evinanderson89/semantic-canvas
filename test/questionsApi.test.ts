@@ -37,6 +37,9 @@ const call = async (who: string, path: string, body?: unknown) => {
   const res = await fetch(url + path, { method: body === undefined ? "GET" : "POST", headers: { "x-sc-principal": who, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: res.status, body: await res.json() as any };
 };
+const openRow = async (text: string) => (await call("admin", "/api/questions/open")).body.questions.find((q: any) => q.text === text);
+const propose = (who: string, name: string, expression: string, questionId?: string) => call(who, "/api/sources/sample/metrics", { name, label: name.replace(/_/g, " "), baseTable: "fct_mrr_movements", expression, ...(questionId ? { questionId } : {}) });
+const publish = (name: string) => call("admin", `/api/sources/sample/metrics/${name}/publish`, {});
 
 it("remembers a choice for the next person who asks the same thing", async () => {
   const question = "how is revenue retention trending";
@@ -50,7 +53,7 @@ it("counts people rather than repeats, and tells administrators once at the thir
   await call("admin", "/api/questions/ask", { question: "refunds last month" });
   await call("admin", "/api/questions/ask", { question: "refunds this month" });
   expect((await call("admin", "/api/questions/open")).body.questions[0]).toMatchObject({ askers: 1 });
-  await call("emea", "/api/questions/ask", { question: "what is our refund rate" });
+  await call("emea", "/api/questions/ask", { question: "total refunds" });
   expect(received).toEqual([]);
   expect((await call("amer", "/api/questions/ask", { question: "refunds by plan" })).body).toMatchObject({ logged: true, open: { askers: 3, youAsked: true } });
   await call("", "/api/questions/ask", { question: "refunds" });
@@ -94,4 +97,67 @@ it("brings a dismissed question back only when someone new asks", async () => {
   expect((await call("admin", "/api/questions/open")).body.questions).toEqual([]);
   await call("amer", "/api/questions/ask", { question: "seat waste", noMatch: true });
   expect((await call("admin", "/api/questions/open")).body.questions).toHaveLength(1);
+});
+
+it("settles a question when a matching metric is published, even if nobody linked the two", async () => {
+  await call("emea", "/api/questions/ask", { question: "gizmo torque" });
+  expect((await propose("admin", "gizmo_torque", "SUM(fct_mrr_movements.mrr_delta_usd)")).status).toBe(200);
+  expect((await call("amer", "/api/questions/ask", { question: "gizmo torque" })).body).toMatchObject({ status: "draft", logged: true });
+  expect((await publish("gizmo_torque")).status).toBe(200);
+  expect(await openRow("gizmo torque")).toBeUndefined();
+  expect((await call("emea", "/api/questions/notices")).body.notices.find((n: any) => n.metric === "gizmo_torque")).toMatchObject({ outcome: "defined" });
+  expect((await call("amer", "/api/questions/notices")).body.notices.find((n: any) => n.metric === "gizmo_torque")).toMatchObject({ outcome: "same" });
+});
+
+it("forgets answers that point at a removed metric, so a new one with its name starts clean", async () => {
+  await call("amer", "/api/questions/ask", { question: "desk waste" });
+  const { id } = await openRow("desk waste");
+  await propose("emea", "health_index", "SUM(fct_mrr_movements.mrr_delta_usd)", id);
+  expect((await call("amer", "/api/questions/resolve", { question: "desk waste" })).body.status).toBe("draft");
+  await fetch(`${url}/api/sources/sample/metrics/health_index`, { method: "DELETE", headers: { "x-sc-principal": "admin" } });
+  await propose("emea", "health_index", "MAX(fct_mrr_movements.mrr_delta_usd)");
+  expect((await call("amer", "/api/questions/resolve", { question: "desk waste" })).body.status).toBe("undefined");
+  await publish("health_index");
+  expect(await openRow("desk waste")).toMatchObject({ askers: 1, draft: null });
+});
+
+it("remembers a number someone saw after they say it is not what they meant", async () => {
+  await call("amer", "/api/questions/ask", { question: "sprocket yield" });
+  const { id } = await openRow("sprocket yield");
+  await propose("emea", "sprocket_yield", "SUM(fct_mrr_movements.mrr_delta_usd)", id);
+  await call("amer", "/api/questions/ask", { question: "sprocket yield" });
+  await call("amer", "/api/questions/ask", { question: "sprocket yield", noMatch: true });
+  await call("admin", `/api/questions/open/${id}/answer`, { metric: "lost_mrr" });
+  expect((await call("amer", "/api/questions/notices")).body.notices.find((n: any) => n.question === "sprocket yield")).toMatchObject({ outcome: "changed", usedLabel: "sprocket yield" });
+});
+
+it("accepts only metrics that exist as answers", async () => {
+  for (const metric of ["constructor", "__proto__", "toString", "rows:dim_users"]) expect((await call("cy", "/api/questions/choose", { question: "partner fees", metric })).status, metric).toBeGreaterThanOrEqual(400);
+  await call("amer", "/api/questions/ask", { question: "partner fees" });
+  const { id } = await openRow("partner fees");
+  for (const metric of ["constructor", "toString", "rows:dim_users"]) expect((await call("admin", `/api/questions/open/${id}/answer`, { metric })).status, metric).toBe(409);
+});
+
+it("does not reopen a question that is settled at the same moment", async () => {
+  for (let i = 0; i < 5; i++) {
+    const question = `flange drift ${"abcde"[i]}${i}x`;
+    await call("emea", "/api/questions/ask", { question });
+    const { id } = await openRow(question);
+    const [settled] = await Promise.all([call("admin", `/api/questions/open/${id}/answer`, { metric: "lost_mrr" }), call("amer", "/api/questions/ask", { question })]);
+    expect(settled.status).toBe(200);
+    expect(await openRow(question)).toBeUndefined();
+  }
+});
+
+it("reads long questions and other scripts", async () => {
+  expect((await call("amer", "/api/questions/ask", { question: Array.from({ length: 45 }, (_, i) => `term${i}`).join(" ") })).body.logged).toBe(true);
+  expect((await call("amer", "/api/questions/ask", { question: "客户流失" })).body).toMatchObject({ status: "undefined", logged: true });
+});
+
+it("brings a dismissed question back when the same person adds it again on purpose", async () => {
+  await call("emea", "/api/questions/ask", { question: "locker usage" });
+  const { id } = await openRow("locker usage");
+  await call("admin", `/api/questions/open/${id}/dismiss`, {});
+  expect((await call("emea", "/api/questions/ask", { question: "locker usage" })).body).toMatchObject({ logged: false, open: null });
+  expect((await call("emea", "/api/questions/ask", { question: "locker usage", reopen: true })).body).toMatchObject({ logged: true, open: { youAsked: true } });
 });

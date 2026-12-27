@@ -159,12 +159,14 @@ export function InterviewReadback({
  * interview trades ten seconds for a dashboard that reflects who it is for and
  * what it is about -- and the answers persist, so the second one is faster.
  */
-export function Interview({ model, onCancel, onDone, initialText = "" }: {
+export function Interview({ model, onCancel, onDone, initialText = "", initialBrief }: {
   model: Model; onCancel: () => void; onDone: (b: Brief) => void; initialText?: string;
+  /** Set when the question already resolved to a metric, so the first screen starts from it. */
+  initialBrief?: Brief;
 }) {
   const [step, setStep] = useState(0);
   const [text, setText] = useState(initialText);
-  const [brief, setBrief] = useState<Brief>({ ...DEFAULT_BRIEF, ...loadPrefs() });
+  const [brief, setBrief] = useState<Brief>({ ...DEFAULT_BRIEF, ...loadPrefs(), ...(initialBrief ? { table: initialBrief.table, metrics: initialBrief.metrics } : {}) });
   const [remember, setRemember] = useState(true);
 
   const matches = useMemo(() => matchModel(model, text), [model, text]);
@@ -203,7 +205,7 @@ export function Interview({ model, onCancel, onDone, initialText = "" }: {
           <p className="lede">Describe it in your own words. I'll match it against the
             {" "}{Object.keys(model.metrics).length} metrics in your semantic layer — you'll
             confirm everything before anything is built.</p>
-          <textarea autoFocus value={text} rows={3} onChange={(e) => setText(e.target.value)}
+          <textarea autoFocus value={text} rows={3} onChange={(e) => { setText(e.target.value); if (initialBrief && brief.metrics === initialBrief.metrics) set({ table: undefined, metrics: undefined }); }}
             placeholder="e.g. how is revenue retention trending, and where are we losing customers" />
           <div className="chips">
             {["how is revenue retention trending",
