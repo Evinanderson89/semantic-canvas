@@ -10,7 +10,7 @@ The words that name the measurement are matched against metric names, labels and
 | --- | --- | --- |
 | Defined | A metric's name, label or synonym says exactly what was asked, or an earlier choice settles it | The metric it will use, its definition, and who chose it |
 | Ambiguous | Several fit, or the closest one is only a partial match | The candidates, to pick from |
-| Draft | Only an unpublished metric fits (editors and administrators) | The metric, marked not approved |
+| Draft | An unpublished metric fits and no published one does (editors and administrators) | The metric, marked not approved |
 | Undefined | Nothing fits | A way to log the question or define a metric, and what a dashboard would show instead |
 
 Words that change the number stay part of the question. "Refunds", "refund rate", "how many refunds" and "average refund" are four different questions, and so are "spend" and "spend per customer". An earlier answer is reused only when the measurement is the same, so "customers not paying" never gets the answer to "paying customers".

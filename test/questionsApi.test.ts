@@ -161,3 +161,10 @@ it("brings a dismissed question back when the same person adds it again on purpo
   expect((await call("emea", "/api/questions/ask", { question: "locker usage" })).body).toMatchObject({ logged: false, open: null });
   expect((await call("emea", "/api/questions/ask", { question: "locker usage", reopen: true })).body).toMatchObject({ logged: true, open: { youAsked: true } });
 });
+
+it("shows the draft written for a question even when approved metrics share a word with it", async () => {
+  await call("amer", "/api/questions/ask", { question: "gross margin retention", noMatch: true });
+  const { id } = await openRow("gross margin retention");
+  await propose("emea", "kept_margin", "SUM(fct_mrr_movements.mrr_delta_usd)", id);
+  expect((await call("amer", "/api/questions/resolve", { question: "gross margin retention" })).body).toMatchObject({ status: "draft", metric: { name: "kept_margin" } });
+});

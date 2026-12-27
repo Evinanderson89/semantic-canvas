@@ -134,8 +134,11 @@ function resolveOne(model: Model, text: string, choices: Choice[], personId: str
   if (certain) return { status: "defined", metric: candidate(certain), basis: "wording", candidates: [candidate(certain), ...candidates.filter((c) => c.name !== certain.name)] };
   // When people disagree about what a question means, ask instead of siding with the majority.
   if (recent.length && new Set(recent.map((c) => c.metric)).size === 1) return settle(recent[0], "others");
+  const unreviewed = hits(Object.values(model.metrics).filter((m) => !governed.metrics[m.name]), key), drafts = unreviewed.map((h) => candidate(h.metric));
+  // A draft written for exactly this question beats approved metrics that only share a word with it.
+  const drafted = unreviewed.filter((h) => spelledOut(h.metric, key, ignored));
+  if (!spelled.length && drafted.length === 1) return { ...none, status: "draft", metric: candidate(drafted[0].metric), basis: "wording", candidates: [candidate(drafted[0].metric), ...candidates].slice(0, 5) };
   if (found.length) return { ...none, status: "ambiguous", candidates: [...candidates].sort((a, b) => b.picked - a.picked) };
-  const drafts = hits(Object.values(model.metrics).filter((m) => !governed.metrics[m.name]), key).map((h) => candidate(h.metric));
   if (drafts.length) return { ...none, status: "draft", metric: drafts[0], basis: "wording", candidates: drafts.slice(0, 5) };
   return namesTopic(governed, key) ? none : { ...none, status: "undefined" };
 }

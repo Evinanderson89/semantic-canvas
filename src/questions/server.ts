@@ -34,9 +34,9 @@ export function mountQuestions(app: Express, deps: {
     let result = resolveQuestion(model, text, rows.filter(isChoice) as Choice[], me);
     const open = rows.filter(isOpen).find((q) => q.status === "open" && sameQuestion(q.key, key)) ?? null;
     const draft = open?.draft ? metricOf(model, open.draft) : null;
-    if (result.status === "undefined" && draft) {
+    if ((result.status === "undefined" || result.status === "ambiguous") && draft) {
       const shown = { name: draft.name, label: draft.label, description: draft.description ?? "", picked: 0 };
-      result = { ...result, status: "draft", metric: shown, basis: "wording", candidates: [shown] };
+      result = { ...result, status: "draft", metric: shown, basis: "wording", candidates: [shown, ...result.candidates.filter((c) => c.name !== shown.name)] };
     }
     return { ...result, open: open && { id: open.id, askers: askers(open), youAsked: open.asks.some((a) => a.personId === me) } };
   }

@@ -95,6 +95,9 @@ it("marks an unpublished metric as a draft and ignores choices for metrics that 
   m.metrics.refunds = { ...m.metrics.revenue, name: "refunds", label: "Refunds", synonyms: [], expression: "SUM(fct_sales.refund_amount)", reviewed: false };
   expect(resolveQuestion(m, "refunds last month")).toMatchObject({ status: "draft", metric: { name: "refunds" } });
   expect(resolveQuestion(model(), "refunds last month", [choice("refunds", "refunds", "ada")], "ada").status).toBe("undefined");
+  // Sharing one word with an approved metric does not hide a draft with exactly the right name.
+  m.metrics.partner_revenue = { ...m.metrics.refunds, name: "partner_revenue", label: "Partner revenue" };
+  expect(resolveQuestion(m, "partner revenue by tier")).toMatchObject({ status: "draft", metric: { name: "partner_revenue" } });
 });
 
 it("suggests a starting expression only when a column clearly matches", () => {
