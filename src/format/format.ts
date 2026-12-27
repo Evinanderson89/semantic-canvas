@@ -63,6 +63,11 @@ export const PALETTES: Record<string, string[]> = {
   broadside: ["#1d4ed8", "#0f766e", "#b45309", "#be123c", "#4338ca", "#334155"],
   swiss:     ["#dc2626", "#171717", "#525252", "#2563eb", "#ca8a04", "#737373"],
   editorial: ["#2f6b96", "#3d7a5a", "#b86b35", "#a84448", "#6d598a", "#4a8580"],
+  // Slots follow the alphabetical movement order: churn, contraction, expansion,
+  // new, reactivation. Losses are orange, gains are blue, in any color vision.
+  movement:  ["#b93a0a", "#e07f42", "#2456a4", "#5f9be3", "#0f766e", "#7c8ba1"],
+  // One strong blue against a quiet slate for a measure and its context.
+  focus:     ["#0f766e", "#b93a0a", "#7c8ba1", "#2456a4", "#1f4a8f", "#b7791f"],
 };
 
 export const EDITORIAL_THEMES: Record<EditorialThemeId, EditorialTheme> = {

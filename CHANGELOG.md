@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Charts
+- **Two palettes with meaning:** `movement` shows revenue losses (churn, contraction) in orange and gains (expansion, new) in blue. `focus` sets one strong blue against a quiet slate, for a measure and its context. Existing palettes and dashboards are unchanged.
+
 ### Security
 - **Executive digest row scope:** `POST /api/dashboards/:id/digest` now applies the caller's row-level security (and gateway policy) to every query it runs, as `/api/query` does. A tile whose table cannot enforce a policy is skipped with a caveat. `generateExecutiveDigest` requires a `scope` option, so a caller cannot omit it.
 - **Ingest metric expressions:** `POST /api/sources/:id/connected` (and publish) hold each metric expression to the same closed vocabulary as a proposed metric: one aggregate over the table's own columns. Subqueries, other tables, file and environment readers, and quoted or dollar-quoted identifiers are refused.

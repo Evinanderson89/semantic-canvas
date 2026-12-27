@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
+import { hcl } from "d3";
 import { metricColorScale } from "../src/charts/MetricColors.tsx";
+import { PALETTES } from "../src/format/format.ts";
 
 it("reserves dashboard metric colors when a chart shows a subset or reverses measure order", () => {
   const palette = ["blue", "green", "amber"];
@@ -39,4 +41,10 @@ it("keeps large and single-color palettes distinct without changing a selected m
     expect(all.range.every(color => /^#[0-9a-f]{6}$/i.test(color))).toBe(true);
     expect(metricColorScale([order[59]], order, palette).range).toEqual([all.range[59]]);
   }
+});
+
+it("keeps the movement palette orange for losses and blue for gains in alphabetical slot order", () => {
+  const [churn, contraction, expansion, added] = PALETTES.movement.map(color => hcl(color).h);
+  for (const hue of [churn, contraction]) expect(hue).toBeGreaterThan(20), expect(hue).toBeLessThan(80);
+  for (const hue of [expansion, added]) expect(hue).toBeGreaterThan(230), expect(hue).toBeLessThan(300);
 });
