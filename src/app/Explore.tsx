@@ -22,10 +22,12 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(
  * table's own columns. Submission runs one warehouse probe; an accepted
  * definition is available to editors until an administrator publishes it.
  */
-function ProposeMetric({ model, sourceId, onChanged }: { model: Model; sourceId: string; onChanged: () => void }) {
+export function ProposeMetric({ model, sourceId, onChanged, questionId, initial, onCancel }: { model: Model; sourceId: string; onChanged: () => void;
+  /** Opens straight into a prefilled form for a logged question. */
+  questionId?: string; initial?: { label: string; baseTable: string; expression: string }; onCancel?: () => void }) {
   const tables = Object.keys(model.tables).filter((t) => !isUnreviewedTable(model.tables[t]));
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ label: "", name: "", baseTable: tables[0] ?? "", expression: "", filter: "", description: "" });
+  const [open, setOpen] = useState(Boolean(initial));
+  const [form, setForm] = useState({ label: initial?.label ?? "", name: slug(initial?.label ?? ""), baseTable: initial?.baseTable || (tables[0] ?? ""), expression: initial?.expression ?? "", filter: "", description: "" });
   const [nameTouched, setNameTouched] = useState(false);
   const [problems, setProblems] = useState<string[]>([]), [busy, setBusy] = useState(false), [done, setDone] = useState<string | null>(null);
   const proposeButton = useRef<HTMLButtonElement>(null);
@@ -35,7 +37,7 @@ function ProposeMetric({ model, sourceId, onChanged }: { model: Model; sourceId:
     e.preventDefault(); if (busy) return; setBusy(true); setProblems([]); setDone(null);
     try {
       const r = await fetch(`/api/sources/${encodeURIComponent(sourceId)}/metrics`, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: form.name, label: form.label, baseTable: form.baseTable, expression: form.expression, ...(form.filter.trim() ? { filter: form.filter } : {}), ...(form.description.trim() ? { description: form.description } : {}) }) });
+        body: JSON.stringify({ name: form.name, label: form.label, baseTable: form.baseTable, expression: form.expression, ...(form.filter.trim() ? { filter: form.filter } : {}), ...(form.description.trim() ? { description: form.description } : {}), ...(questionId ? { questionId } : {}) }) });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) {
         const messages = Array.isArray(body.problems) ? body.problems.filter((p: unknown): p is string => typeof p === "string") : [];
@@ -63,7 +65,7 @@ function ProposeMetric({ model, sourceId, onChanged }: { model: Model; sourceId:
       {problems.length > 0 && <ul className="conn-err propose-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       <div className="story-actions">
         <button className="primary small" disabled={busy}>{busy ? "Checking with the warehouse…" : "Check and propose"}</button>
-        <button type="button" className="tgl" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+        <button type="button" className="tgl" disabled={busy} onClick={() => { setOpen(false); onCancel?.(); }}>Cancel</button>
       </div>
     </form>
   );

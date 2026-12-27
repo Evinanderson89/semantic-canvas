@@ -3924,3 +3924,19 @@ button.primary:not(.icon), .agent-chat-msg.user { color:var(--panel); }
 .canvas-head .cmdk-trigger .cmdk-trigger-label,.canvas-head .cmdk-trigger kbd{display:none}
 .canvas-head .cmdk-trigger{padding:4px 8px}
 .viewing-as-chip{display:inline-flex;align-items:center;flex:none;padding:1px 8px;border-radius:999px;border:1px solid var(--warn,#b7791f);color:var(--warn,#b7791f);font-weight:600;font-size:11px;white-space:nowrap}
+
+.question-check{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:10px;padding:10px 13px;
+  background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-l);font-size:13px;color:var(--ink);text-align:left}
+.question-check small{color:var(--ink-2);font-size:12.5px;line-height:1.45}
+.question-check.changed{border-color:var(--neg)}
+.question-check .active-badge{margin-left:8px}
+.question-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.question-check .optcard{flex:1 1 220px;max-width:340px}
+.question-check .optcard small{display:block;margin-top:3px}
+.question-notices{display:flex;flex-direction:column;gap:8px;margin-bottom:22px}
+.question-notices .question-check{margin-top:0}
+.question-row select{max-width:240px}
+.question-options .tgl,.question-options select{padding:6px 12px;border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px}
+.question-options .tgl:hover{border-color:var(--accent)}
+.tile-unapproved{padding:5px 14px;font-size:11.5px;font-weight:600;color:#7a5400;background:color-mix(in srgb,#e0a800 18%,var(--surface));border-bottom:1px solid color-mix(in srgb,#e0a800 40%,transparent)}
+[data-theme="dark"] .tile-unapproved{color:#f0c75e}

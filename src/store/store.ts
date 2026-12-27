@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { canvasSchema, dashboardSchema, saveSchema } from "../compiler/schema.ts";
 import { DEFAULT_CANVAS } from "../canvas/presets.ts";
+import { questionRecordSchema, type QuestionRecord } from "../questions/model.ts";
 import { folderSchema, viewSaveSchema, itemKindSchema, itemUpdateSchema, type LibraryFolder, type LibraryItem } from "../library/model.ts";
 
 // Older dashboard records stored only customized canvas fields. Read paths and
@@ -85,6 +86,7 @@ export async function openStore(path?: string) {
     dashboard_id VARCHAR NOT NULL, tile_id VARCHAR NOT NULL, audience VARCHAR NOT NULL,
     owner_id VARCHAR NOT NULL, body VARCHAR NOT NULL
   )`);
+  await conn().run("CREATE TABLE IF NOT EXISTS question_records (id VARCHAR PRIMARY KEY, source_id VARCHAR NOT NULL, body VARCHAR NOT NULL)");
   await conn().run(`CREATE TABLE IF NOT EXISTS dashboard_versions (
     dashboard_id VARCHAR NOT NULL, source_id VARCHAR NOT NULL, revision INTEGER NOT NULL,
     name VARCHAR NOT NULL, spec VARCHAR NOT NULL, canvas VARCHAR NOT NULL, saved_at VARCHAR,
@@ -234,7 +236,7 @@ const backupDashboardSchema = z.object({
 });
 // Documents are validated one by one so a legacy record names itself instead of failing the whole archive with a Zod dump.
 const versionBackupSchema = z.object({ dashboardId: z.string().min(1), source: z.string().min(1), revision: z.number().int().positive(), name: z.string(), spec: dashboardSchema, canvas: storedCanvasSchema, savedAt: z.string().datetime().nullable() });
-const librarySchema = z.object({ versions: z.array(versionBackupSchema).max(100000).default([]), format: z.literal("semantic-canvas-library"), version: z.union([z.literal(1), z.literal(2)]), createdAt: z.string(), dashboards: z.array(z.unknown()).max(100000), initializedSources: z.array(z.string().min(1)).max(10000).default([]), activity: z.array(activityRecordSchema).max(100000).default([]),
+const librarySchema = z.object({ versions: z.array(versionBackupSchema).max(100000).default([]), format: z.literal("semantic-canvas-library"), version: z.union([z.literal(1), z.literal(2)]), createdAt: z.string(), dashboards: z.array(z.unknown()).max(100000), initializedSources: z.array(z.string().min(1)).max(10000).default([]), activity: z.array(activityRecordSchema).max(100000).default([]), questions: z.array(questionRecordSchema).max(100000).default([]),
   folders: z.array(folderSchema.extend({ source: z.string().min(1) })).max(10000).default([]),
   views: z.array(viewSaveSchema.safeExtend({ source: z.string().min(1), model: z.string(), ...backupDates })).max(10000).default([]),
 }).strict();
@@ -252,7 +254,7 @@ export const exportLibrary = () => serialized(async () => {
   const views = (await conn().runAndReadAll("SELECT id, name, description, folder_id, spec, canvas, revision, source_id, model, updated_at::VARCHAR, updated_at_utc FROM library_views ORDER BY id")).getRows().map(r => ({ ...viewFromRow(r), source: String(r[7]), model: String(r[8]), updatedAt: r[10] == null ? null : String(r[10]), legacyUpdatedAt: r[10] == null ? String(r[9]) : null }));
   const initializedSources = (await conn().runAndReadAll("SELECT source_id FROM library_initializations ORDER BY source_id")).getRows().map(r => String(r[0]));
   const versions = (await conn().runAndReadAll("SELECT dashboard_id, source_id, revision, name, spec, canvas, saved_at FROM dashboard_versions ORDER BY dashboard_id, revision")).getRows().map(r => ({ dashboardId: String(r[0]), source: String(r[1]), revision: Number(r[2]), name: String(r[3]), spec: JSON.parse(String(r[4])), canvas: canvasForBackup(JSON.parse(String(r[5]))), savedAt: r[6] == null ? null : String(r[6]) }));
-  return { format: "semantic-canvas-library", version: 2, versions, initializedSources, createdAt: new Date().toISOString(), folders, views, activity: await readActivityRows(), dashboards: rows.map(r => ({ id: String(r[0]), name: String(r[1]), source: r[2] == null ? null : String(r[2]), model: String(r[3]), spec: JSON.parse(String(r[4])), canvas: canvasForBackup(JSON.parse(String(r[5]))), revision: Number(r[6]), schemaVersion: Number(r[7]), updatedAt: r[11] == null ? null : String(r[11]), legacyUpdatedAt: r[11] == null ? String(r[8]) : null, folderId: r[9] == null ? null : String(r[9]), isTemplate: Boolean(r[10]) })) };
+  return { format: "semantic-canvas-library", version: 2, versions, initializedSources, createdAt: new Date().toISOString(), folders, views, activity: await readActivityRows(), questions: await readQuestionRows(), dashboards: rows.map(r => ({ id: String(r[0]), name: String(r[1]), source: r[2] == null ? null : String(r[2]), model: String(r[3]), spec: JSON.parse(String(r[4])), canvas: canvasForBackup(JSON.parse(String(r[5]))), revision: Number(r[6]), schemaVersion: Number(r[7]), updatedAt: r[11] == null ? null : String(r[11]), legacyUpdatedAt: r[11] == null ? String(r[8]) : null, folderId: r[9] == null ? null : String(r[9]), isTemplate: Boolean(r[10]) })) };
 });
 /** Restore is offline and only into an empty store. Never silently replaces company work. */
 export const restoreLibrary = (input: unknown) => serialized(async () => {
@@ -272,7 +274,7 @@ export const restoreLibrary = (input: unknown) => serialized(async () => {
   if (new Set(backup.folders.map(f => f.id)).size !== backup.folders.length || new Set(backup.views.map(v => v.id)).size !== backup.views.length) throw new Error("Backup contains duplicate library IDs");
   for (const f of backup.folders) validateFolderTree(backup.folders.filter(x => x.source === f.source), f);
   for (const d of [...backup.dashboards, ...backup.views]) if (d.folderId && !backup.folders.some(f => f.id === d.folderId && f.source === d.source)) throw new Error("Backup references a missing library folder");
-  if (Number((await conn().runAndReadAll("SELECT (SELECT count(*) FROM dashboards) + (SELECT count(*) FROM library_folders) + (SELECT count(*) FROM library_views) + (SELECT count(*) FROM chart_activity) + (SELECT count(*) FROM library_initializations)")).getRows()[0][0])) throw new Error("Restore requires an empty dashboard database");
+  if (Number((await conn().runAndReadAll("SELECT (SELECT count(*) FROM dashboards) + (SELECT count(*) FROM library_folders) + (SELECT count(*) FROM library_views) + (SELECT count(*) FROM chart_activity) + (SELECT count(*) FROM library_initializations) + (SELECT count(*) FROM question_records)")).getRows()[0][0])) throw new Error("Restore requires an empty dashboard database");
   await conn().run("BEGIN TRANSACTION");
   try {
     for (const source of new Set(backup.initializedSources)) await conn().run("INSERT INTO library_initializations VALUES (?)", [source]);
@@ -294,6 +296,7 @@ export const restoreLibrary = (input: unknown) => serialized(async () => {
       if (r.type === "alert") (r.body as any).enabled = false;
       await writeActivityRow(r as ActivityRecord);
     }
+    for (const q of backup.questions) await writeQuestionRow(q);
     await conn().run("COMMIT"); return { restored: backup.dashboards.length };
   } catch (error) { await conn().run("ROLLBACK"); throw error; }
 });
@@ -431,6 +434,22 @@ export const mutateActivity = (scope: ActivityScope, tileId: string, change: (ro
     if ("deleteId" in next) await conn().run("DELETE FROM chart_activity WHERE id = ?", [next.deleteId]);
     else await writeActivityRow(next);
     await conn().run("COMMIT"); return next;
+  } catch (error) { await conn().run("ROLLBACK"); throw error; }
+});
+
+const readQuestionRows = async (source?: string) => (await conn().runAndReadAll(`SELECT body FROM question_records${source === undefined ? "" : " WHERE source_id = ?"} ORDER BY id`, source === undefined ? [] : [source]))
+  .getRows().map((row) => questionRecordSchema.parse(JSON.parse(String(row[0]))));
+const writeQuestionRow = (r: QuestionRecord) => conn().run("INSERT OR REPLACE INTO question_records VALUES (?, ?, ?)", [r.id, r.source, JSON.stringify(questionRecordSchema.parse(r))]);
+export const listQuestionRecords = (source: string) => serialized(() => readQuestionRows(source));
+/** Reads and writes in one transaction, so two people asking at once are both counted. */
+export const changeQuestionRecords = <T>(source: string, change: (rows: QuestionRecord[]) => { put?: QuestionRecord[]; remove?: string[]; result: T }) => serialized(async () => {
+  const { put = [], remove = [], result } = change(await readQuestionRows(source));
+  if (put.some((r) => r.source !== source)) throw new Error("Question source mismatch");
+  await conn().run("BEGIN TRANSACTION");
+  try {
+    for (const id of remove) await conn().run("DELETE FROM question_records WHERE id = ? AND source_id = ?", [id, source]);
+    for (const row of put) await writeQuestionRow(row);
+    await conn().run("COMMIT"); return result;
   } catch (error) { await conn().run("ROLLBACK"); throw error; }
 });
 

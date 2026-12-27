@@ -9,6 +9,7 @@ import { createScimRouter } from "./security/scim.ts";
 import { loadRateLimits, rateLimitMiddleware } from "./security/rateLimit.ts";
 import { budgetFailure, loadQueryTimeoutMs, requestBudget } from "./connectors/queryBudget.ts";
 import { createTelemetry } from "./operations/telemetry.ts";
+import { mountQuestions } from "./questions/server.ts";
 import { computeGovernanceMetrics } from "./operations/usageMetrics.ts";
 import { getReleaseManifest, verifySuiteCompatibility } from "./operations/releaseManifest.ts";
 import { providerFailureDiagnostic, requestFailure } from "./operations/requestFailure.ts";
@@ -1563,7 +1564,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> 
 
 const proposeMetricSchema = z.object({
   name: z.string().max(64), label: z.string().max(200), baseTable: z.string().max(128), expression: z.string().max(4000),
-  description: z.string().max(2000).optional(), filter: z.string().max(4000).nullable().optional(),
+  description: z.string().max(2000).optional(), filter: z.string().max(4000).nullable().optional(), questionId: z.string().max(100).optional(),
 }).strict();
 
 app.post("/api/sources/:sourceId/metrics", safe(async (req, res) => {
@@ -1584,7 +1585,9 @@ app.post("/api/sources/:sourceId/metrics", safe(async (req, res) => {
     reviewed: false, origin: { kind: "proposal", by: who, by_id: whoId, at } } } }));
   telemetry.log("audit.metric_proposed", { actor: whoId, source: source.id, metric: p.name, table: p.baseTable });
   await hotReload();
-  res.json({ metric: sources.find((s) => s.id === source.id)?.model?.metrics[p.name] ?? null });
+  const metric = sources.find((s) => s.id === source.id)?.model?.metrics[p.name] ?? null;
+  if (metric && p.questionId) await questions.drafted(source.id, p.questionId, metric, personOf(req));
+  res.json({ metric });
 }));
 
 app.post("/api/sources/:sourceId/metrics/:name/publish", safe(async (req, res) => {
@@ -1597,7 +1600,9 @@ app.post("/api/sources/:sourceId/metrics/:name/publish", safe(async (req, res) =
   await updateExtension(source.id, (ext) => ({ ...ext, metrics: { ...ext.metrics, [name]: { ...ext.metrics[name], reviewed: true, origin: { ...ext.metrics[name].origin!, published_by: who, published_at: at } } } }));
   telemetry.log("audit.metric_published", { actor: actorOf(req), source: source.id, metric: name });
   await hotReload();
-  res.json({ metric: sources.find((s) => s.id === source.id)?.model?.metrics[name] ?? null });
+  const model = sources.find((s) => s.id === source.id)?.model, metric = model?.metrics[name] ?? null;
+  if (model && metric) await questions.published(source.id, model, metric, personOf(req));
+  res.json({ metric });
 }));
 
 /** The proposer may withdraw an unpublished proposal; an administrator may remove any metric added in Canvas. */
@@ -2249,6 +2254,12 @@ function principalOf(req: any) {
   const id = auth.config.mode !== "local" ? identityOf(req)?.principal ?? "" : String(req.header("x-sc-principal") ?? "");
   return rls.principals[id] ?? null;
 }
+
+const personOf = (req: any) => {
+  const who = identityOf(req), principal = principalOf(req);
+  return who ? { id: who.id, name: who.name } : { id: `local:${principal?.id ?? "anonymous"}`, name: principal?.name ?? "Local user" };
+};
+const questions = mountQuestions(app, { safe, source: (req) => pick(req).id, model: modelOf, role: roleOf, person: personOf, remember: !isSandboxMode(), log: (event, data) => telemetry.log(event, data) });
 
 const chartActivity = mountChartActivity(app, { safe, auth, queryTimeoutMs: QUERY_TIMEOUT_MS, source: pick, sources: () => sources, principal: principalOf, rls: () => rls });
 

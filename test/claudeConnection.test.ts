@@ -74,7 +74,7 @@ it("checks a real MCP handshake and catalogue without creating a dashboard", asy
   const response = await fetch(url + "/api/setup/claude/check?source=sample", { method: "POST" });
   const result = await response.json();
   expect(response.status, JSON.stringify(result)).toBe(200);
-  expect(result).toMatchObject({ source: "sample", tools: 11 });
+  expect(result).toMatchObject({ source: "sample", tools: 13 });
   expect(result.metrics).toBeGreaterThan(0);
   expect(await (await fetch(url + "/api/dashboards")).json()).toEqual(before);
   expect((await fetch(url + "/api/setup/claude/check?source=missing", { method: "POST" })).status).toBe(404);

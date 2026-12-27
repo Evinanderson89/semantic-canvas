@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Questions
+- **Which metric do you mean:** the home prompt says which metric it will use and its definition. When a question fits several, it asks. Choices are saved per person, and the next person asking something similar starts from them. When people have chosen differently, it asks again.
+- **Open questions:** a question no agreed metric answers can be logged. Similar wordings are grouped and people are counted once. At three people the list flags it, and `SC_ALERT_WEBHOOK_URL` receives one `question.repeated` message.
+- **Defining and settling:** an editor can define a metric from the question and use it at once. An administrator approves it, or points the question at an existing metric. Everyone who asked is told, and told separately when the approved definition differs from the one they used.
+- **Not approved yet:** charts that use an unpublished metric now say so above the chart. The documentation already claimed this; the chart showed nothing.
+- **AI and MCP:** new `resolve_question` and `propose_metric` tools. The assistant resolves the metric before querying and names it in its answer.
+
 ### Charts
 - **Two palettes with meaning:** `movement` shows revenue losses (churn, contraction) in orange and gains (expansion, new) in blue. `focus` sets one strong blue against a quiet slate, for a measure and its context. Existing palettes and dashboards are unchanged.
 

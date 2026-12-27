@@ -150,7 +150,8 @@ export function sandboxBlockReason(method: string, path: string): string | null 
   if (
     /^\/dashboards(\/|$)/.test(normalized) ||
     /^\/library(\/|$)/.test(normalized) ||
-    /^\/chart-activity(\/|$)/.test(normalized)
+    /^\/chart-activity(\/|$)/.test(normalized) ||
+    /^\/questions\/(?!resolve$)/.test(normalized)
   ) {
     return SANDBOX_BLOCK_MESSAGE;
   }

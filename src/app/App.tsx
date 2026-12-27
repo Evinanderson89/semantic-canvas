@@ -52,6 +52,7 @@ import {
 } from "./SandboxTour.tsx";
 import { SAMPLE_WORKBOOKS, type SampleWorkbookId, type SpreadsheetDetectedJoin } from "../modeler/spreadsheetTypes.ts";
 import { matchModel, type Brief } from "../suggest/match.ts";
+import { logQuestion, OpenQuestions, QuestionCheck, QuestionNotices, useQuestion } from "./Questions.tsx";
 import { applyThemeToDocument, formatSourceDisplayLabel, resolveInitialTheme, THEME_STORAGE_KEY, type AppTheme } from "./themeInit.ts";
 import { DEFAULT_CANVAS, THEME_PRESETS, type CanvasSpec } from "../canvas/presets.ts";
 import { overlaps } from "../canvas/geometry.ts";
@@ -60,7 +61,7 @@ import { prepareNewTile } from "../suggest/prepareTile.ts";
 import { downloadPng, downloadSvg, slugForFilename } from "./export.ts";
 import { ExecutiveDigestDialog, YamlCodeSyncDialog, OperationsAuditDialog } from "./CommercialDrawers.tsx";
 import { CommandPalette, type PaletteItem } from "./CommandPalette.tsx";
-import { metricOf, calendarOf, prettifyModelName, todayOf, type Model } from "../semantic/model.ts";
+import { metricOf, calendarOf, prettifyModelName, reviewedModel, timeColumnOf, todayOf, type Model } from "../semantic/model.ts";
 import type { DashboardSpec, TileSpec } from "../compiler/spec.ts";
 
 import { readResponse } from "./http.ts";
@@ -210,7 +211,7 @@ export function App() {
   const [coachOpen, setCoachOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // /modeler is the Modeler's own address on the gateway (registered as its own app); the SPA serves it like any path.
-  const [view, setView] = useState<"home" | "registry" | "model" | "connections" | "library" | "modeler">(() => location.pathname.replace(/\/+$/, "") === "/modeler" ? "modeler" : "home");
+  const [view, setView] = useState<"home" | "registry" | "model" | "connections" | "library" | "modeler" | "questions">(() => location.pathname.replace(/\/+$/, "") === "/modeler" ? "modeler" : "home");
   // ?source=&table= from an "Open in Semantic Canvas" link: read once, applied when the sources (then the model) are known, and stripped.
   const link = React.useRef<ReturnType<typeof parseLink> | null>(parseLink(location.search));
   const initialRequestedSource = React.useRef<string | null>(link.current?.source ?? null);
@@ -221,6 +222,7 @@ export function App() {
   const [sourcesLoaded, setSourcesLoaded] = useState(false);
   const [linkedTable, setLinkedTable] = useState<string | null>(null);
   const [registryTable, setRegistryTable] = useState<string | null>(null);
+  const [openQuestion, setOpenQuestion] = useState<string | null>(null);
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
   const [viewPicker, setViewPicker] = useState(false), [saveViewOpen, setSaveViewOpen] = useState(false);
   const [viewPreview, setViewPreview] = useState<LibraryItem | null>(null);
@@ -1791,6 +1793,9 @@ export function App() {
             const t = metricOf(model, m).baseTable;
             setView("home"); build({ table: t, metrics: [m], audience: "operator", grain });
           }} />
+        ) : !dash && view === "questions" ? (
+          <OpenQuestions key={activeSourceId} model={model} sourceId={activeSourceId ?? ""} focus={openQuestion}
+            onChanged={() => fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message))} />
         ) : !dash && view === "model" ? (
           <DataModel model={model} sourceId={activeSourceId ?? ""} sandboxMode={sandboxMode} onChanged={() => fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message))} />
         ) : !dash && view === "modeler" ? (
@@ -1800,6 +1805,14 @@ export function App() {
             {session.canEdit ? (
               <Entry
                 model={model}
+                sourceId={activeSourceId ?? ""}
+                sandboxMode={sandboxMode}
+                onBuildDraft={(name: string) => {
+                  const metric = metricOf(model, name)!, date = timeColumnOf(model, metric.baseTable);
+                  const tile = (id: string, dimensions: string[], chart: TileSpec["chart"], layout: TileSpec["layout"]): TileSpec => ({ id, metrics: [name], dimensions, chart, layout });
+                  if (beginDocument({ title: metric.label, tiles: [tile("value", [], "kpi", { x: 24, y: 24, w: 340, h: 168 }), ...(date ? [tile("trend", [`month:${date}`], "line", { x: 24, y: 216, w: 900, h: 360 })] : [])] }, { canvas: freshCanvas() })) pendingFit.current = true;
+                }}
+                onDefine={(id: string | null) => { setOpenQuestion(id); setView("questions"); }}
                 activeSourceLabel={formatSourceDisplayLabel(activeSource?.label ?? model.name, activeSource?.id ?? activeSourceId)}
                 worldBusy={worldBusy}
                 drafts={drafts.filter((d) => d.source === activeSourceId)}
@@ -2330,6 +2343,10 @@ export function classifyComposerFile(fileName: string, mimeType = ""): "spreadsh
 
 export function Entry({
   model,
+  sourceId = "",
+  sandboxMode = false,
+  onDefine = () => {},
+  onBuildDraft = () => {},
   activeSourceLabel,
   worldBusy = null,
   drafts = [],
@@ -2349,6 +2366,12 @@ export function Entry({
   onDiscardDraft,
 }: {
   model: Model;
+  sourceId?: string;
+  sandboxMode?: boolean;
+  /** Opens the open questions list on the question just asked. */
+  onDefine?: (id: string | null) => void;
+  /** Suggested dashboards leave unapproved metrics out, so a draft gets its own chart, badged as unreviewed. */
+  onBuildDraft?: (metric: string) => void;
   activeSourceLabel?: string;
   worldBusy?: string | null;
   drafts?: Draft[];
@@ -2373,8 +2396,16 @@ export function Entry({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const matches = React.useMemo(() => matchModel(model, question), [model, question]);
+  const asked = useQuestion(question, sourceId, sandboxMode);
   const submitQuestion = () => {
-    onBuildBrief(buildBriefFromPrompt(model, question));
+    const brief = buildBriefFromPrompt(model, question), metric = asked.metric ? metricOf(model, asked.metric) : null;
+    if (!sandboxMode) asked.record();
+    if (metric && !reviewedModel(model).metrics[metric.name]) return onBuildDraft(metric.name);
+    onBuildBrief(metric ? { ...brief, table: metric.baseTable, metrics: [metric.name, ...(brief.table === metric.baseTable ? brief.metrics ?? [] : []).filter((name) => name !== metric.name)].slice(0, Math.max(1, brief.metrics?.length ?? 1)) } : brief);
+  };
+  const define = async () => {
+    const id = asked.result?.open?.id ?? await logQuestion(question);
+    onDefine(id);
   };
 
   const routeFile = (file?: File | null) => {
@@ -2406,6 +2437,7 @@ export function Entry({
 
   return (
     <div className="entry">
+      {!sandboxMode && <QuestionNotices sourceId={sourceId} />}
       <div className="eyebrow">Semantic Canvas</div>
       <h2>
         Ask a question, or <em>drop your data.</em>
@@ -2466,7 +2498,7 @@ export function Entry({
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask a question in plain English (e.g., How is recurring revenue trending by plan?) or drop a file…"
           />
-          {question.trim() && (
+          {question.trim() && !asked.undefined && (
             <InterviewReadback
               model={model}
               matches={matches}
@@ -2474,6 +2506,7 @@ export function Entry({
               ctaLabel="Build dashboard →"
             />
           )}
+          {question.trim() && <QuestionCheck question={asked} sandboxMode={sandboxMode} closest={(buildBriefFromPrompt(model, question).metrics ?? []).slice(0, 3).map((name) => metricOf(model, name)?.label ?? name)} onDraft={() => void define()} />}
           <div className="composer-actions">
             <button
               type="button"
