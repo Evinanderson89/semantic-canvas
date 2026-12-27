@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic Canvas: open-source BI that asks which metric you mean</title>
+<meta name="description" content="An open-source BI tool. Ask for a number or drop in a spreadsheet, and it builds a dashboard from metrics your team has defined. When a question could mean two metrics, it asks.">
+<link rel="canonical" href="https://semanticcanvas.ai/">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://semanticcanvas.ai/">
+<meta property="og:title" content="Semantic Canvas">
+<meta property="og:description" content="An open-source BI tool that asks which metric you mean.">
+<meta property="og:image" content="https://semanticcanvas.ai/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap bar">
+  <a class="brand" href="/"><img src="/favicon.svg" width="26" height="26" alt=""> Semantic Canvas</a>
+  <nav aria-label="Main"><a href="#questions">Questions</a><a href="#spreadsheets">Spreadsheets</a><a href="#run">Run it</a><a href="https://github.com/Evinanderson89/semantic-canvas">GitHub</a></nav>
+</header>
+<main id="main">
+  <section class="wrap hero">
+    <h1>A BI tool that asks which metric you mean.</h1>
+    <p class="lede">Ask for a number or drop in a spreadsheet, and Semantic Canvas builds a dashboard from metrics your team has defined. If nobody has defined the one you need, it tells you and keeps track of who asked.</p>
+    <p class="actions"><a class="button" href="https://sandbox-production-357b5956.up.railway.app">Try the demo</a><a class="button plain" href="https://github.com/Evinanderson89/semantic-canvas">Get the code</a></p>
+    <p class="note">Free and open source. The demo runs on sample data and needs no account.</p>
+    <figure><img src="/ask-which-metric.webp" width="1696" height="632" alt="Someone types “How is revenue retention trending?” and is asked to choose between net revenue retention and gross revenue retention, each with its definition."></figure>
+  </section>
+
+  <section class="wrap" id="questions">
+    <h2>What happens when you ask</h2>
+    <div class="cases">
+      <div><h3>One metric fits</h3><p>It names the metric and shows the definition before it builds anything.</p></div>
+      <div><h3>Several metrics fit</h3><p>It asks you to pick. The next person who asks the same question sees what you picked. If people picked different metrics, it asks them too.</p></div>
+      <div><h3>No metric fits</h3><p>You can add the question to a list for whoever owns the metrics. It’s flagged once three people have asked.</p></div>
+    </div>
+    <figure><img loading="lazy" src="/ask-no-metric.webp" width="1696" height="538" alt="Someone types “Refunds last month” and is told there is no agreed metric yet. They can add it to open questions or define it now."><figcaption>Nobody has defined refunds in the sample data, so it says what a dashboard would show instead.</figcaption></figure>
+    <p>An editor can define the missing metric and use it right away. Its charts say “Not approved yet” until an admin approves it or picks a different metric. Then the people who asked get told, and anyone who used a different calculation is told to check what they shared.</p>
+    <p>Matching compares the words in the question with metric names and synonyms. It doesn’t use AI, so good synonyms matter.</p>
+  </section>
+
+  <section class="wrap" id="spreadsheets">
+    <h2>What happens to a spreadsheet</h2>
+    <p>Excel exports often have title rows, totals and broken cells. Semantic Canvas cleans those up, lists every change and keeps the original rows there to compare.</p>
+    <figure><img loading="lazy" src="/spreadsheet-review.webp" width="1280" height="1057" alt="The review screen for a messy spreadsheet. It lists the skipped title rows, removed totals, cleared error cells and reshaped month columns, next to the original rows."></figure>
+    <ul>
+      <li>Title rows above the real header are skipped.</li>
+      <li>Total and subtotal rows are removed so sums don’t count twice.</li>
+      <li>Cells like <code>#N/A</code> and <code>#DIV/0!</code> are cleared.</li>
+      <li>Month columns become dates you can chart.</li>
+      <li>Tabs are joined where the keys match, and you’re warned if a join would count rows twice.</li>
+    </ul>
+    <p><a href="https://sandbox-production-357b5956.up.railway.app/?sample=messy-roastery-pnl">Try it on a messy sample file</a>. The demo is public, so don’t upload anything confidential.</p>
+  </section>
+
+  <section class="wrap" id="dashboards">
+    <h2>What you get</h2>
+    <p>A dashboard you can edit, click into and share. The same numbers can also be read as a short written summary or a one-page poster. Incomplete periods are hatched, so a half-finished month doesn’t look like a drop.</p>
+    <figure><img loading="lazy" src="/dashboard.webp" width="1800" height="1138" alt="A dashboard with four headline numbers, monthly revenue gains and losses, net and gross retention, and net new revenue by plan."><figcaption>Built from the sample data that comes with it.</figcaption></figure>
+  </section>
+
+  <section class="wrap" id="works-with">
+    <h2>What it works with</h2>
+    <dl>
+      <dt>Data</dt><dd>Excel and CSV files, DuckDB, PostgreSQL, SQLite, Parquet, BigQuery and Snowflake. BigQuery and Snowflake have only been tested with mocks so far.</dd>
+      <dt>Metric definitions</dt><dd>Its own format, or parts of dbt, Cube and Snowflake semantic models. If it can’t import something, it tells you what.</dd>
+      <dt>AI</dt><dd>Optional. You can use Claude, OpenAI, Gemini or your own model to suggest dashboard edits, which you review before applying. Claude, ChatGPT and other assistants can also query your metrics.</dd>
+      <dt>Access</dt><dd>Company sign-in, roles and row-level rules, enforced on the server.</dd>
+    </dl>
+  </section>
+
+  <section class="wrap" id="limits">
+    <h2>Where it stands</h2>
+    <p>This is an alpha. The question matching is new and hasn’t been used by a real team yet. The demo doesn’t save questions or choices, so you need your own install for the open questions list and the notices.</p>
+  </section>
+
+  <section class="wrap" id="run">
+    <h2>Run it yourself</h2>
+    <p>You need Docker. The sample data is included.</p>
+    <pre tabindex="0"><code>git clone https://github.com/Evinanderson89/semantic-canvas.git
+cd semantic-canvas
+docker compose up --build -d</code></pre>
+    <p>Then open <code>http://localhost:5173</code>. The <a href="https://github.com/Evinanderson89/semantic-canvas#run-it">README</a> covers running it without Docker, and there’s a <a href="https://github.com/Evinanderson89/semantic-canvas/blob/main/docs/self-hosting.md">guide to hosting it for a company</a>.</p>
+  </section>
+</main>
+<footer class="wrap"><p>Built by <a href="https://evinanderson.dev">Evin Anderson</a>. MIT license.</p></footer>
+</body>
+</html>

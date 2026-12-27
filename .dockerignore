@@ -12,3 +12,4 @@ deploy/access.yaml
 deploy/policies.yaml
 **/*.duckdb*
 backups
+site

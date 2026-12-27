@@ -38,7 +38,7 @@ Semantic Canvas also works as a governed BI layer for data teams:
 - **Three views of one query:** an interactive **Dashboard**, a narrative **Executive Story**, and a **Broadside Infographic**.
 - **Governance:** row-level security enforced on the server, and tools for Claude, ChatGPT and other MCP clients that go through the same rules.
 
-More: [interactive tour and architecture](https://semanticcanvas.ai) · [self-hosting](docs/self-hosting.md)
+More: [product page](https://semanticcanvas.ai) · [self-hosting](docs/self-hosting.md)
 
 ![Semantic Canvas v0.3.6 Dashboard Overview](docs/images/dashboard-overview.png)
 *Interactive Broadside dashboard (`$202.8k` Ending MRR, `102.8%` NRR, `$299.51` CAC) compiled locally against the sample DuckDB warehouse with partial-period hatching, goal thresholds, Global Date Window filtering, and 0 AI keys required.*

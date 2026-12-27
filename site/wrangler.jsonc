@@ -1,0 +1,6 @@
+{
+  // semanticcanvas.ai. Deploy from this folder with: npx wrangler deploy
+  "name": "semantic-canvas",
+  "compatibility_date": "2026-09-09",
+  "assets": { "directory": "./public", "not_found_handling": "404-page" }
+}
