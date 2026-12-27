@@ -13,7 +13,7 @@ test("connects through the local MCP check and offers both clients without an AP
   const desktop = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
   expect(desktop.mcpServers["semantic-canvas"].env).toEqual({ SEMANTIC_CANVAS_URL: "http://127.0.0.1:5274" });
   await panel.getByRole("button", { name: "Test local connection", exact: true }).click();
-  await expect(panel.getByRole("status").filter({ hasText: "Local MCP check passed" })).toContainText("11 tools");
+  await expect(panel.getByRole("status").filter({ hasText: "Local MCP check passed" })).toContainText("13 tools");
   await expect(panel).toContainText("does not contact Claude or verify your client configuration");
   await panel.getByRole("button", { name: "Claude Code", exact: true }).click();
   await panel.getByRole("button", { name: "Copy Claude Code command", exact: true }).click();
@@ -29,7 +29,7 @@ test("reports a failed local check and lets the user retry without claiming Clau
   await page.route("**/api/setup/claude/check?*", route => {
     checks++;
     return checks === 1 ? route.fulfill({ status: 503, json: { error: "Metric source is unavailable. Try again." } })
-      : route.fulfill({ json: { tools: 11, metrics: 48, source: "sample", checkedAt: new Date().toISOString() } });
+      : route.fulfill({ json: { tools: 13, metrics: 48, source: "sample", checkedAt: new Date().toISOString() } });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Connections", exact: true }).click();
