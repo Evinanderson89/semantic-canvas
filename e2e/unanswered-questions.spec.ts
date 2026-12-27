@@ -1,3 +1,5 @@
+// Files run two at a time against one server. These tests publish metrics, which marks saved briefs as changed,
+// so this file is named to run away from presentation-journey.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
 
 const as = async (page: Page, person: string) => {
