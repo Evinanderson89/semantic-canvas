@@ -170,6 +170,38 @@ export const TOOLS: ToolSpec[] = [
       api(`/api/dashboards/${encodeURIComponent(id)}/arrange`, { method: "POST", body: { layout, revision }, source }),
   },
   {
+    name: "resolve_question",
+    description: "Find which governed metric a person's question means, before answering it. Returns defined (use that metric), ambiguous (ask which candidate they mean, then call again with choice), draft (only an unapproved metric fits; say so next to the number) or undefined (no agreed metric; the question is logged for whoever owns the metrics). Choices are remembered, so the next person asking the same thing starts from the same metric.",
+    inputSchema: {
+      question: z.string().min(1).max(500).describe("The person's own words, about one number"),
+      choice: z.string().optional().describe("The metric name the person picked. Only pass what they told you; never choose for them"),
+      source: sourceSpec, principal: principalSpec,
+    },
+    handler: async ({ question, choice, source, principal }) => {
+      try {
+        return await (choice ? api("/api/questions/choose", { method: "POST", body: { question, metric: choice }, source, principal })
+          : api("/api/questions/ask", { method: "POST", body: { question }, source, principal }));
+      } catch (e: any) {
+        // The public sandbox records nothing, but it can still say which metric a question means.
+        if (!/disabled in the public sandbox/i.test(String(e?.message ?? e))) throw e;
+        const found = await api("/api/questions/resolve", { method: "POST", body: { question }, source, principal });
+        const picked = choice && found.candidates?.find((c: { name: string }) => c.name === choice);
+        return { ...found, ...(picked ? { status: "defined", metric: picked, basis: null } : {}), logged: false };
+      }
+    },
+  },
+  {
+    name: "propose_metric",
+    description: "Define a metric for a question that has none: one aggregate over one table's own columns. It works right away for editors and stays marked unapproved until an administrator publishes it. Query it with query_metric and say it is not approved every time you quote it. Pass the open question's id from resolve_question so the people who asked are told when it is approved.",
+    inputSchema: {
+      name: z.string().max(64).describe("snake_case"), label: z.string().max(200), baseTable: z.string().max(128),
+      expression: z.string().max(4000).describe("One aggregate, such as SUM(fct_orders.refund_amount)"),
+      filter: z.string().max(4000).optional(), description: z.string().max(2000).describe("What it counts and what it leaves out, in plain words"),
+      questionId: z.string().max(100).optional(), source: z.string().describe("Source ID from list_sources"), principal: principalSpec,
+    },
+    handler: async ({ source, principal, ...body }) => ({ ...await api(`/api/sources/${encodeURIComponent(source)}/metrics`, { method: "POST", body, source, principal }), approved: false }),
+  },
+  {
     name: "ask_user",
     description: "Ask the human a clarifying question when the brief is ambiguous -- which of several plausible metrics they mean, how much detail they want, etc. Appears as a prompt in their semantic-canvas browser tab; this call blocks until they answer there, or up to 10 minutes, after which it times out. Use it instead of guessing when a curation decision would materially change what gets built.",
     inputSchema: {

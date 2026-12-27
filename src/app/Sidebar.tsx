@@ -15,6 +15,7 @@ const ICONS: Record<string, string> = {
   clock: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm.8 3.5v4l3 1.7-.8 1.3-3.8-2.2V6.5z",
   users: "M7 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm6 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM2 16c0-2.5 2.2-4 5-4s5 1.5 5 4zm11.5 0c0-1.6-.6-2.9-1.6-3.8 2.4.2 4.1 1.6 4.1 3.8z",
   groups: "M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4z",
+  question: "M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12zm-1 9h2v2H9zm1-7a3 3 0 0 0-3 3h2a1 1 0 1 1 1.6.8C9.6 10.500 9 11 9 12h2c0-.6.300-.8.900-1.300A3 3 0 0 0 10 6z",
   plug: "M7 2v5M13 2v5M5 7h10v3a4 4 0 0 1-4 4v4h-2v-4a4 4 0 0 1-4-4z",
 };
 
@@ -34,7 +35,7 @@ export function Sidebar({ model, view, onView, collapsed, onToggle, onSettings, 
                           sources = [], activeSource = null,
                           sandboxMode = false, theme: controlledTheme, onToggleTheme }: {
   model: Model; view: string;
-  onView: (v: "home" | "registry" | "model" | "connections" | "modeler") => void;
+  onView: (v: "home" | "registry" | "model" | "connections" | "modeler" | "questions") => void;
   collapsed: boolean; onToggle: () => void;
   onSettings: () => void;
   library: ReactNode;
@@ -116,6 +117,8 @@ export function Sidebar({ model, view, onView, collapsed, onToggle, onSettings, 
             <NavItem icon="registry" label="Metric Registry" active={view === "registry"}
                      badge={String(Object.keys(model.metrics).length)}
                      onClick={() => onView("registry")} />
+            {session.canEdit && !sandboxMode && <NavItem icon="question" label="Open questions" active={view === "questions"}
+                     onClick={() => onView("questions")} />}
             <NavItem icon="db" label="Data Model" active={view === "model"}
                      badge={String(Object.keys(model.tables).length)}
                      onClick={() => onView("model")} />

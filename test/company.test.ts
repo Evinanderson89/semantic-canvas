@@ -175,6 +175,13 @@ it("allows editor saves, denies viewers and protects administration and CSRF", a
   expect((await call("/api/setup", { headers: headers(admin) })).status).toBe(200);
   const backup = await (await call("/api/operations/backup", { headers: headers(admin) })).json(); expect(backup.dashboards.filter((d: any) => !d.isTemplate)).toHaveLength(1); expect(backup.dashboards.filter((d: any) => d.isTemplate)).toHaveLength(20);
   expect((await call("/api/setup", { headers: { ...headers(admin), origin: "https://evil.test" } })).status).toBe(403);
+  // Anyone may ask and be told; the list of who asked what stays with editors, and settling it with administrators.
+  expect((await call("/api/questions/ask", { method: "POST", headers: headers(viewer), body: JSON.stringify({ question: "refunds last month" }) })).status).toBe(200);
+  expect((await call("/api/questions/open", { headers: headers(viewer) })).status).toBe(403);
+  const seen = (await (await call("/api/questions/open", { headers: headers(editor) })).json()).questions[0];
+  expect(seen).toMatchObject({ askers: 1 }); expect(seen.people).toBeUndefined();
+  for (const who of [viewer, editor]) expect((await call(`/api/questions/open/${seen.id}/answer`, { method: "POST", headers: headers(who), body: JSON.stringify({ metric: "mrr" }) })).status).toBe(403);
+  expect((await call("/api/questions/ask", { method: "POST", body: JSON.stringify({ question: "refunds" }), headers: { "content-type": "application/json" } })).status).toBe(401);
   // Express routes are case-insensitive by default; a differently cased path must not bypass the role guard.
   expect([403, 404]).toContain((await call("/api/Dashboards", { method: "POST", headers: headers(viewer), body: JSON.stringify(document) })).status);
   expect([403, 404]).toContain((await call("/api/DASHBOARDS/company-dashboard", { method: "DELETE", headers: headers(viewer) })).status);

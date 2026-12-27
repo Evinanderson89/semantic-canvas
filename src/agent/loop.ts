@@ -34,7 +34,7 @@ Available tools for this phase: ${tools.map(t => t.name).join(", ")}. Use only t
 Ground rules:
 - ${has("describe_model") ? "Only metrics/dimensions describe_model actually returns exist." : "Use only metrics and dimensions established by the supplied catalog and prior tool results."} Never invent one, and never write raw SQL.
 - ${has("profile_field") ? "Check profile_field before choosing a breakdown dimension" : "Use existing field-profile evidence when choosing a breakdown dimension"} -- a field with thousands of distinct values makes a bad chart even when the model allows it.
-- When a curation choice is genuinely ambiguous, ${has("ask_user") ? "call ask_user. It appears as a prompt in this tab." : "ask a concise question in your text response. Do not invent an answer or claim an edit has been applied."}
+${has("resolve_question") ? `- When someone asks for a number, call resolve_question with their words before querying. If it is ambiguous, ${has("ask_user") ? "use ask_user with the candidate labels" : "ask which candidate they mean"}, then call resolve_question again with their choice. Name the metric you used in every answer. If the metric is a draft, say it is not approved. If the question is undefined, say there is no agreed metric and that it has been logged${has("propose_metric") ? "; offer to define one with propose_metric, and only do it if they agree" : ""}.\n` : ""}- When a curation choice is genuinely ambiguous, ${has("ask_user") ? "call ask_user. It appears as a prompt in this tab." : "ask a concise question in your text response. Do not invent an answer or claim an edit has been applied."}
 - ${has("arrange_dashboard") ? "Prefer list_layouts + arrange_dashboard over hand-computing tile positions." : has("propose_canvas_changes") ? "Use propose_canvas_changes for edits, with an arrange action for layout. The user previews and applies the proposal; the tool does not apply or save it." : "This phase is read-only; do not claim to apply or save edits."}
 - Selected metrics within one chart must share the same baseTable, including combo and multi-series charts. A shared month grain or a join path does not make metrics from different base tables compatible. Keep different-base metrics in separate charts; do not invent a join or silently discard a requested metric. A governed ratio is one catalog metric; use its declared definition rather than combining its inputs yourself.
 - Be concise. The person you're building for is watching this happen.
@@ -213,7 +213,7 @@ export async function chat(
   const resolved = (name: string, input: unknown, result: unknown) => {
     trace.push({ step: trace.length + 1, ...summarizeTraceStep(name, input, "ok", result) });
   };
-  const reads = new Set(["describe_model", "query_metric", "profile_field", "list_layouts", "get_dashboard", "list_dashboards"]);
+  const reads = new Set(["describe_model", "query_metric", "profile_field", "list_layouts", "get_dashboard", "list_dashboards", ...(mode === "chat" ? ["resolve_question"] : [])]);
   const research: ResearchQuery[] = [];
   const recorded = (tool: ToolSpec): ToolSpec => tool.name !== "query_metric" ? tool : { ...tool, handler: async (input) => {
     const result = await tool.handler(input) as any;

@@ -33,7 +33,7 @@ import { cardComparison, withCardComparison } from "../charts/cardComparison.ts"
 import { chartShapeIssue } from "../charts/capabilities.ts";
 import type { TileSpec } from "../compiler/spec.ts";
 import type { Model } from "../semantic/model.ts";
-import { calendarOf, metricOf, semanticHints, timeColumnOf, todayOf } from "../semantic/model.ts";
+import { calendarOf, isUnreviewed, metricOf, semanticHints, timeColumnOf, todayOf } from "../semantic/model.ts";
 import { bucketEnd, toUtcDay } from "../suggest/dataHonesty.ts";
 import { dataAsOf } from "./connected.tsx";
 import type { FilterSpec } from "../compiler/spec.ts";
@@ -168,6 +168,7 @@ function TileInner({ model, spec, onRemove, onUpdate, locked, crossFilters, onCr
   const base = metricOf(model, spec.metrics[0])?.baseTable ?? null;
   // A connected table is a snapshot; every tile on it says how old (docs/connected-canvas.md).
   const connected = base ? model.tables[base]?.connected : undefined;
+  const unapproved = spec.metrics.map((name) => metricOf(model, name)).filter((m) => m && isUnreviewed(model, m)).map((m) => m!.label);
   const activeDrill = drill?.at(-1) ?? null;
   const timeDimIndex = spec.dimensions.findIndex(d => d.includes(":"));
   const query = visibleQuery(model, spec, crossFilters, drill);
@@ -382,7 +383,7 @@ function TileInner({ model, spec, onRemove, onUpdate, locked, crossFilters, onCr
     setSpreadsheetBusy(true); setExportError("");
     try {
       await downloadSpreadsheet(`${slugForFilename(title)}${state.truncated ? "-limited-window" : ""}.xlsx`, state.columns, state.rows, [
-        ["Chart", title], ["Related-view context", spec.evidence?.note ?? "None"], ["Semantic model", model.name], ["Adapter", model.source],
+        ["Chart", title], ["Not approved yet", unapproved.join(", ") || "None"], ["Related-view context", spec.evidence?.note ?? "None"], ["Semantic model", model.name], ["Adapter", model.source],
         ["Connection", state.source?.label ?? "Not reported by this query"],
         ["Connection ID", state.source?.id ?? "Not reported by this query"],
         ["Query principal", state.principal ?? "None reported by this query"],
@@ -532,6 +533,7 @@ function TileInner({ model, spec, onRemove, onUpdate, locked, crossFilters, onCr
   return (
     <div className={"tile" + (kind === "stat" ? " tile-stat" : "") + (embedded ? " tile-embedded" : "")} ref={tileRef} style={{ background: embedded ? "transparent" : tileFill(fmt),
                                    borderColor: embedded || !fmt.border ? "transparent" : undefined }}>
+      {unapproved.length > 0 && <div className={`tile-unapproved${kind === "kpi" || kind === "stat" ? " compact" : ""}`} title="An administrator hasn’t published this metric. Viewers can’t see it, and its definition may still change.">Not approved yet{(kind !== "kpi" && kind !== "stat" || spec.metrics.length > 1) && `: ${unapproved.join(", ")}`}</div>}
       {spec.evidence?.note && <p className="evidence-note">{spec.evidence.note}</p>}
       {spec.evidence && <div className="evidence-origin" title={`${spec.evidence.period}. Scope captured ${spec.evidence.capturedAt}. Live values; further filtering may narrow this scope.`}>Evidence from {spec.evidence.sourceTitle} · {spec.evidence.period} · captured scope</div>}
       {!!scopeWarnings?.length && <EvidenceWarning message={`Not filtered by ${scopeWarnings.join(", ")}`} label="Inspect filter scope" onInspect={() => setEvidenceOpen(true)} />}

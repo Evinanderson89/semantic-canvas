@@ -33,6 +33,7 @@ Answer three plain questions (what one row is, which column is the date, whether
 Semantic Canvas also works as a governed BI layer for data teams:
 
 - **Sources:** DuckDB, PostgreSQL, BigQuery, Snowflake, SQLite, and Parquet/CSV lakes. DuckDB and PostgreSQL are tested against live engines in CI; BigQuery and Snowflake are tested with mocks so far.
+- **Questions without a metric:** if a question could mean two metrics, Canvas asks, and the next person who asks starts from that choice. If nothing fits, the question goes on a list for whoever owns the metrics. An editor can define one and use it right away, marked not approved. See [questions](docs/questions.md).
 - **Metric definitions:** its own YAML (`duckglue`), dbt MetricFlow, Cube, or Snowflake semantic models. Each metric is compiled to SQL once, so the same number means the same thing on every chart.
 - **Three views of one query:** an interactive **Dashboard**, a narrative **Executive Story**, and a **Broadside Infographic**.
 - **Governance:** row-level security enforced on the server, and tools for Claude, ChatGPT and other MCP clients that go through the same rules.
@@ -70,7 +71,7 @@ Semantic Canvas avoids unverified text-to-SQL guesswork and dashboard bloat:
 
 ### 3. Enterprise Governance, MCP & Public Sandbox
 - **Fail-Closed Row-Level Security & Identity:** Server-enforced RLS across charts, driver analysis, filters, and remote MCP, plus **OIDC sign-in** (`SC_MODE=team`), **SCIM 2.0 (`/api/scim/v2`)** persisted to `SC_DATA_DIR/scim.json` (`SC_SCIM_TOKEN`, immediately revoking sessions and blocking sign-in when `active: false`), optional AES-256-GCM encrypted persistent sessions (`SC_SESSION_SECRET` + `SC_DATA_DIR`), hot-reloaded `access.yaml`, and OpenTelemetry log/trace export.
-- **13 Governed MCP Tools (Local Stdio + Remote HTTP):** Copy-ready setup in **Connections** for Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, Antigravity, VS Code, Gemini CLI, and ChatGPT Secure MCP Tunnels (`npm run mcp`), alongside authenticated principal-scoped Remote HTTP MCP (`POST /api/mcp`).
+- **15 Governed MCP Tools (Local Stdio + Remote HTTP):** Copy-ready setup in **Connections** for Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, Antigravity, VS Code, Gemini CLI, and ChatGPT Secure MCP Tunnels (`npm run mcp`), alongside authenticated principal-scoped Remote HTTP MCP (`POST /api/mcp`).
 - **Session-Isolated Public Sandbox (`SC_SANDBOX_MODE=true`):** Safe unauthenticated demo mode with per-visitor `HttpOnly` session cookies (`sc_sandbox_sid`) isolating uploaded spreadsheets across visitors, read-only protection of shared dashboards/library/starters, same-origin CSRF allowlisting (`SC_SANDBOX_ORIGINS`), proxy-aware upload/query rate limiting, hard blocks on warehouse/AI-key/audit/MCP mutations, and automatic FIFO eviction of old ephemeral uploads.
 
 ## Deliberate Non-Goals & Where This Stops

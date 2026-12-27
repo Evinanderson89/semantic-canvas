@@ -51,7 +51,8 @@ import {
   type SandboxTourStep,
 } from "./SandboxTour.tsx";
 import { SAMPLE_WORKBOOKS, type SampleWorkbookId, type SpreadsheetDetectedJoin } from "../modeler/spreadsheetTypes.ts";
-import { matchModel, type Brief } from "../suggest/match.ts";
+import { matchModel, parsePromptIntent, type Brief } from "../suggest/match.ts";
+import { OpenQuestions, QuestionCheck, QuestionNotices, useQuestion } from "./Questions.tsx";
 import { applyThemeToDocument, formatSourceDisplayLabel, resolveInitialTheme, THEME_STORAGE_KEY, type AppTheme } from "./themeInit.ts";
 import { DEFAULT_CANVAS, THEME_PRESETS, type CanvasSpec } from "../canvas/presets.ts";
 import { overlaps } from "../canvas/geometry.ts";
@@ -60,7 +61,7 @@ import { prepareNewTile } from "../suggest/prepareTile.ts";
 import { downloadPng, downloadSvg, slugForFilename } from "./export.ts";
 import { ExecutiveDigestDialog, YamlCodeSyncDialog, OperationsAuditDialog } from "./CommercialDrawers.tsx";
 import { CommandPalette, type PaletteItem } from "./CommandPalette.tsx";
-import { metricOf, calendarOf, prettifyModelName, todayOf, type Model } from "../semantic/model.ts";
+import { fieldReachable, metricOf, calendarOf, prettifyModelName, reviewedModel, timeColumnOf, todayOf, type Model } from "../semantic/model.ts";
 import type { DashboardSpec, TileSpec } from "../compiler/spec.ts";
 
 import { readResponse } from "./http.ts";
@@ -138,7 +139,7 @@ export function App() {
   const [spreadsheetImport, setSpreadsheetImport] = useState(false);
   const [droppedSheetFile, setDroppedSheetFile] = useState<File | null>(null);
   const [initialSample, setInitialSample] = useState<SampleWorkbookId | null>(null);
-  const [interviewSeed, setInterviewSeed] = useState("");
+  const [interviewSeed, setInterviewSeed] = useState<{ text: string; brief?: Brief }>({ text: "" });
   const [tourStepOneJoins, setTourStepOneJoins] = useState<SpreadsheetDetectedJoin[] | undefined>(undefined);
   const [worldBusy, setWorldBusy] = useState<string | null>(null);
   const [completedQuests, setCompletedQuests] = useState<string[]>([]);
@@ -210,7 +211,7 @@ export function App() {
   const [coachOpen, setCoachOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // /modeler is the Modeler's own address on the gateway (registered as its own app); the SPA serves it like any path.
-  const [view, setView] = useState<"home" | "registry" | "model" | "connections" | "library" | "modeler">(() => location.pathname.replace(/\/+$/, "") === "/modeler" ? "modeler" : "home");
+  const [view, setView] = useState<"home" | "registry" | "model" | "connections" | "library" | "modeler" | "questions">(() => location.pathname.replace(/\/+$/, "") === "/modeler" ? "modeler" : "home");
   // ?source=&table= from an "Open in Semantic Canvas" link: read once, applied when the sources (then the model) are known, and stripped.
   const link = React.useRef<ReturnType<typeof parseLink> | null>(parseLink(location.search));
   const initialRequestedSource = React.useRef<string | null>(link.current?.source ?? null);
@@ -221,6 +222,7 @@ export function App() {
   const [sourcesLoaded, setSourcesLoaded] = useState(false);
   const [linkedTable, setLinkedTable] = useState<string | null>(null);
   const [registryTable, setRegistryTable] = useState<string | null>(null);
+  const [openQuestion, setOpenQuestion] = useState<string | null>(null);
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
   const [viewPicker, setViewPicker] = useState(false), [saveViewOpen, setSaveViewOpen] = useState(false);
   const [viewPreview, setViewPreview] = useState<LibraryItem | null>(null);
@@ -825,6 +827,23 @@ export function App() {
       return false;
     });
   }, [freshCanvas, beginDocument, session.canEdit, setNotice]);
+
+  const person = JSON.stringify([session.user?.id ?? "", asWho]);
+  /** Suggested dashboards leave unapproved metrics out, so a draft gets its own charts, broken down the way the question asked. */
+  const buildDraft = (name: string, question = "") => {
+    const metric = metricOf(model!, name), date = timeColumnOf(model!, metric.baseTable), asked = parsePromptIntent(model!, question);
+    const by = asked.dimensions.filter((field) => fieldReachable(model!, metric.baseTable, field)).slice(0, 2);
+    const tile = (id: string, dimensions: string[], chart: TileSpec["chart"], layout: TileSpec["layout"]): TileSpec => ({ id, metrics: [name], dimensions, chart, layout });
+    const tiles = [tile("value", [], "kpi", { x: 24, y: 24, w: 340, h: 168 }), ...(date ? [tile("trend", [`${asked.grain ?? "month"}:${date}`], "line", { x: 24, y: 216, w: 900, h: 360 })] : []),
+      ...by.map((field, i) => tile(`by-${i}`, [field], "bar", { x: 24 + i * 462, y: date ? 600 : 216, w: 438, h: 340 }))];
+    if (beginDocument({ title: metric.label, tiles }, { canvas: freshCanvas() })) { setView("home"); pendingFit.current = true; }
+  };
+  /** One metric, from the registry or the command palette. */
+  const chartMetric = (name: string) => {
+    if (!reviewedModel(model!).metrics[name]) return buildDraft(name);
+    setView("home");
+    void build({ table: metricOf(model!, name).baseTable, metrics: [name], audience: "operator", grain });
+  };
 
   const applyStarterOpenOptions = useCallback(
     (
@@ -1466,6 +1485,14 @@ export function App() {
       keywords: ["data", "model", "tables", "joins", "grain", "schema", "columns"],
       onSelect: () => { if (beginDocument(null)) { setRegistryTable(null); setView("model"); } },
     },
+    ...(session.canEdit && !sandboxMode ? [{
+      id: "nav:questions",
+      label: "Open questions",
+      subtitle: "Things people asked that no agreed metric answers",
+      category: "Navigate" as const,
+      keywords: ["questions", "undefined", "ambiguous", "definitions", "asked"],
+      onSelect: () => { if (beginDocument(null)) { setRegistryTable(null); setOpenQuestion(null); setView("questions"); } },
+    }] : []),
     ...(session.canAdmin && !sandboxMode ? [{
       id: "nav:modeler",
       label: "Modeler",
@@ -1507,8 +1534,7 @@ export function App() {
             setNotice(err instanceof Error ? err.message : `Could not add ${m.label}.`);
           }
         } else if (!dash && session.canEdit) {
-          setView("home");
-          void build({ table: m.baseTable, metrics: [m.name], audience: "operator", grain });
+          chartMetric(m.name);
         } else if (beginDocument(null)) {
           setRegistryTable(m.baseTable);
           setView("registry");
@@ -1536,6 +1562,7 @@ export function App() {
                onView={(v) => {
                  if (beginDocument(null)) {
                    setRegistryTable(null);
+                   setOpenQuestion(null);
                    setView(v);
                    if (window.matchMedia("(max-width: 700px)").matches) setCollapsed(true);
                  }
@@ -1787,10 +1814,10 @@ export function App() {
                        onRefresh={() => { refreshSources(); fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message)); }} principals={principals} policies={policies} />
         ) : !dash && view === "registry" ? (
           <MetricRegistry model={model} initialTable={registryTable} sourceId={activeSourceId ?? ""} sandboxMode={sandboxMode}
-            onChanged={() => fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message))} onUse={(m) => {
-            const t = metricOf(model, m).baseTable;
-            setView("home"); build({ table: t, metrics: [m], audience: "operator", grain });
-          }} />
+            onChanged={() => fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message))} onUse={chartMetric} />
+        ) : !dash && view === "questions" ? (
+          <OpenQuestions key={activeSourceId} model={model} sourceId={activeSourceId ?? ""} focus={openQuestion}
+            onChanged={() => fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message))} />
         ) : !dash && view === "model" ? (
           <DataModel model={model} sourceId={activeSourceId ?? ""} sandboxMode={sandboxMode} onChanged={() => fetch("/api/model").then(readResponse).then(m => { setModel(m); refreshData(); }).catch(e => setNotice(e.message))} />
         ) : !dash && view === "modeler" ? (
@@ -1800,12 +1827,18 @@ export function App() {
             {session.canEdit ? (
               <Entry
                 model={model}
+                sourceId={activeSourceId ?? ""}
+                sandboxMode={sandboxMode}
+                person={person}
+                onRefreshModel={() => fetch("/api/model").then(readResponse).then((m) => { setModel(m); return m; })}
+                onBuildDraft={buildDraft}
+                onDefine={(id: string | null) => { setOpenQuestion(id); setView("questions"); }}
                 activeSourceLabel={formatSourceDisplayLabel(activeSource?.label ?? model.name, activeSource?.id ?? activeSourceId)}
                 worldBusy={worldBusy}
                 drafts={drafts.filter((d) => d.source === activeSourceId)}
                 onBuildBrief={(brief: Brief) => void build(brief)}
-                onCustomize={(seedText: string) => {
-                  setInterviewSeed(seedText);
+                onCustomize={(text: string, brief?: Brief) => {
+                  setInterviewSeed({ text, brief });
                   setInterview(true);
                 }}
                 onDemo={demoDashboardAvailable(model) ? () => { const c = freshCanvas(); if (beginDocument(demoDashboard(c.width), { canvas: c })) { pendingFit.current = true; setView("home"); } } : undefined}
@@ -1838,6 +1871,7 @@ export function App() {
               />
             ) : (
               <>
+                {!sandboxMode && <QuestionNotices sourceId={activeSourceId ?? ""} person={person} />}
                 <div className="explore">
                   <span className="eyebrow">Company workspace</span>
                   <h1>Your metrics, in focus.</h1>
@@ -2209,7 +2243,7 @@ export function App() {
         </StudioDialog>
       )}
       {interview && <div className="iv-scrim">
-        <Interview model={model} initialText={interviewSeed} onCancel={() => setInterview(false)} onDone={build} />
+        <Interview model={model} initialText={interviewSeed.text} initialBrief={interviewSeed.brief} onCancel={() => setInterview(false)} onDone={build} />
       </div>}
       <AgentQuestions disabled={sandboxMode} />
       {investigating && dash?.tiles.some(t => t.id === investigating.id) && (() => {
@@ -2330,6 +2364,12 @@ export function classifyComposerFile(fileName: string, mimeType = ""): "spreadsh
 
 export function Entry({
   model,
+  sourceId = "",
+  sandboxMode = false,
+  onDefine = () => {},
+  onBuildDraft = () => {},
+  person = "",
+  onRefreshModel = () => Promise.resolve(model),
   activeSourceLabel,
   worldBusy = null,
   drafts = [],
@@ -2349,11 +2389,20 @@ export function Entry({
   onDiscardDraft,
 }: {
   model: Model;
+  sourceId?: string;
+  sandboxMode?: boolean;
+  /** Opens the open questions list on the question just asked. */
+  onDefine?: (id: string | null) => void;
+  onBuildDraft?: (metric: string, question?: string) => void;
+  /** Who is asking. Answers and notices belong to one person. */
+  person?: string;
+  /** Someone may have defined a metric since this page loaded. */
+  onRefreshModel?: () => Promise<Model>;
   activeSourceLabel?: string;
   worldBusy?: string | null;
   drafts?: Draft[];
   onBuildBrief: (brief: Brief) => void;
-  onCustomize: (seedText: string) => void;
+  onCustomize: (seedText: string, brief?: Brief) => void;
   onScratch: () => void;
   onReference: () => void;
   onSpreadsheet?: () => void;
@@ -2373,8 +2422,44 @@ export function Entry({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const matches = React.useMemo(() => matchModel(model, question), [model, question]);
-  const submitQuestion = () => {
-    onBuildBrief(buildBriefFromPrompt(model, question));
+  const asked = useQuestion(question, sourceId, person, sandboxMode);
+  const [nudged, setNudged] = useState(""), [nudge, setNudge] = useState(0), [retry, setRetry] = useState(""), [buildError, setBuildError] = useState("");
+  const typed = React.useRef(question); typed.current = question;
+  React.useEffect(() => { setNudged(""); setNudge(0); setRetry(""); setBuildError(""); }, [question, person, sourceId]);
+  const named = !asked.noMatch && (asked.result?.status === "defined" || asked.result?.status === "draft") ? [asked.result.metric!, ...(asked.result.also ?? [])] : [];
+  const apart = named.slice(1).filter((c) => metricOf(model, c.name)?.baseTable !== metricOf(model, named[0].name)?.baseTable);
+  const guess = React.useMemo(() => buildBriefFromPrompt(model, question), [model, question]);
+  /** The suggested dashboard, led by the metrics the question resolved to. */
+  const briefFor = (names: string[]): Brief => {
+    const lead = metricOf(model, names[0]), together = names.filter((name) => metricOf(model, name)?.baseTable === lead.baseTable);
+    const rest = (guess.table === lead.baseTable ? guess.metrics ?? [] : []).filter((name) => !together.includes(name));
+    return { ...guess, table: lead.baseTable, metrics: [...together, ...rest].slice(0, Math.max(together.length, guess.metrics?.length ?? 1)) };
+  };
+  const submitQuestion = async () => {
+    if (!question.trim()) return onBuildBrief(guess);
+    const result = await asked.check();
+    // Nothing is built on a guess about a lookup that failed, or for text that has since changed.
+    if (!result || typed.current !== question) return;
+    if (asked.noMatch || result.status === "undefined") { if (!sandboxMode) asked.record(); return onBuildBrief(guess); }
+    if (result.status === "topic") return onBuildBrief(guess);
+    if (result.status === "ambiguous") {
+      if (nudged === question) return onBuildBrief(guess);
+      setNudged(question); setNudge((n) => n + 1); return;
+    }
+    const metrics = [result.metric!, ...(result.also ?? [])].map((c) => c.name);
+    if (!metricOf(model, metrics[0])) {
+      if (retry === question) return setBuildError(`${result.metric!.label} isn’t available to you, so nothing was built.`);
+      try { await onRefreshModel(); if (typed.current === question) setRetry(question); } catch (e: any) { setBuildError(String(e?.message ?? e)); }
+      return;
+    }
+    if (!reviewedModel(model).metrics[metrics[0]]) { if (!sandboxMode) asked.record(); return onBuildDraft(metrics[0], question); }
+    onBuildBrief(briefFor(metrics));
+  };
+  // Runs again once the refreshed model, with the metric someone just added, is in place.
+  React.useEffect(() => { if (retry && retry === question) void submitQuestion(); }, [model, retry]);
+  const define = async () => {
+    const id = asked.result?.open?.id ?? (await asked.log())?.open?.id;
+    if (id) onDefine(id);
   };
 
   const routeFile = (file?: File | null) => {
@@ -2406,6 +2491,7 @@ export function Entry({
 
   return (
     <div className="entry">
+      {!sandboxMode && <QuestionNotices sourceId={sourceId} person={person} />}
       <div className="eyebrow">Semantic Canvas</div>
       <h2>
         Ask a question, or <em>drop your data.</em>
@@ -2455,7 +2541,7 @@ export function Entry({
           className="composer-form"
           onSubmit={(e) => {
             e.preventDefault();
-            submitQuestion();
+            void submitQuestion();
           }}
         >
           <input
@@ -2466,14 +2552,17 @@ export function Entry({
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask a question in plain English (e.g., How is recurring revenue trending by plan?) or drop a file…"
           />
-          {question.trim() && (
+          {question.trim() && asked.result?.status === "topic" && (
             <InterviewReadback
               model={model}
               matches={matches}
-              onInstantDraft={submitQuestion}
+              onInstantDraft={() => void submitQuestion()}
               ctaLabel="Build dashboard →"
             />
           )}
+          {question.trim() && <QuestionCheck question={asked} sandboxMode={sandboxMode} nudge={nudge} apart={apart.map((c) => c.label)}
+            closest={(guess.metrics ?? []).slice(0, 3).map((name) => metricOf(model, name)?.label ?? name)} onDraft={() => void define()} />}
+          {buildError && <p className="conn-err sm" role="alert">{buildError}</p>}
           <div className="composer-actions">
             <button
               type="button"
@@ -2486,7 +2575,7 @@ export function Entry({
             <button
               type="button"
               className="link composer-customize-btn"
-              onClick={() => onCustomize(question)}
+              onClick={() => onCustomize(question, named.length && reviewedModel(model).metrics[named[0].name] ? briefFor(named.map((c) => c.name)) : undefined)}
             >
               Customize options…
             </button>

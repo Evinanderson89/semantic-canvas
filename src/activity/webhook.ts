@@ -39,10 +39,7 @@ function validateWebhookUrl(rawUrl: string): URL | { error: string } {
   return { error: "Webhook URL must use HTTPS (or http://127.0.0.1 / http://localhost for local testing)" };
 }
 
-export async function sendAlertWebhook(
-  webhookUrl: string | undefined,
-  payload: AlertWebhookPayload,
-): Promise<AlertWebhookResult> {
+async function postWebhook(webhookUrl: string | undefined, body: Record<string, unknown>): Promise<AlertWebhookResult> {
   const trimmed = webhookUrl?.trim();
   if (!trimmed) return { sent: false };
 
@@ -50,18 +47,6 @@ export async function sendAlertWebhook(
   if ("error" in validated) {
     return { sent: false, error: validated.error };
   }
-
-  const body = {
-    event: "alert.triggered" as const,
-    dashboardId: payload.dashboardId,
-    dashboardTitle: payload.dashboardTitle,
-    tileId: payload.tileId,
-    tileTitle: payload.tileTitle,
-    metric: payload.metric,
-    summary: payload.summary,
-    checkedAt: payload.checkedAt,
-    text: `*[Semantic Canvas Alert]* ${payload.tileTitle} (${payload.metric}): ${payload.summary}`,
-  };
 
   try {
     const res = await fetch(validated.href, {
@@ -77,4 +62,28 @@ export async function sendAlertWebhook(
   } catch (error) {
     return { sent: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Sent once, when enough different people have asked something no agreed metric answers. */
+export const sendQuestionWebhook = (webhookUrl: string | undefined, payload: { question: string; askers: number; source: string }) => postWebhook(webhookUrl, {
+  event: "question.repeated" as const, ...payload,
+  // Slack reads <...> as mentions and links, and this text was typed by anyone who can ask a question.
+  text: `*[Semantic Canvas]* ${payload.askers} people have asked "${payload.question.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}" and there is no agreed metric for it.`,
+});
+
+export async function sendAlertWebhook(
+  webhookUrl: string | undefined,
+  payload: AlertWebhookPayload,
+): Promise<AlertWebhookResult> {
+  return postWebhook(webhookUrl, {
+    event: "alert.triggered" as const,
+    dashboardId: payload.dashboardId,
+    dashboardTitle: payload.dashboardTitle,
+    tileId: payload.tileId,
+    tileTitle: payload.tileTitle,
+    metric: payload.metric,
+    summary: payload.summary,
+    checkedAt: payload.checkedAt,
+    text: `*[Semantic Canvas Alert]* ${payload.tileTitle} (${payload.metric}): ${payload.summary}`,
+  });
 }

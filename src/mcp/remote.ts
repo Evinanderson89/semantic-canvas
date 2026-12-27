@@ -15,7 +15,7 @@ export interface RemoteMcpDeps {
   forwarded?: ForwardedAuth;
 }
 
-const WRITE_TOOLS = new Set(["save_dashboard", "arrange_dashboard"]);
+const WRITE_TOOLS = new Set(["save_dashboard", "arrange_dashboard", "propose_metric"]);
 const EXCLUDED_REMOTE_TOOLS = new Set(["ask_user"]);
 
 const COACH_TOOL: ToolSpec = {

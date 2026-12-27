@@ -9,6 +9,7 @@ import { createScimRouter } from "./security/scim.ts";
 import { loadRateLimits, rateLimitMiddleware } from "./security/rateLimit.ts";
 import { budgetFailure, loadQueryTimeoutMs, requestBudget } from "./connectors/queryBudget.ts";
 import { createTelemetry } from "./operations/telemetry.ts";
+import { mountQuestions } from "./questions/server.ts";
 import { computeGovernanceMetrics } from "./operations/usageMetrics.ts";
 import { getReleaseManifest, verifySuiteCompatibility } from "./operations/releaseManifest.ts";
 import { providerFailureDiagnostic, requestFailure } from "./operations/requestFailure.ts";
@@ -880,6 +881,12 @@ app.delete("/api/modeler/drafts/:id", safe(async (req, res) => {
 }));
 
 /** Write the model file and add (or refresh) the source that reads it. The draft stays, marked published, so it can be revised and republished. */
+const publishedNames = (sourceId: string) => { const model = sources.find((s) => s.id === sourceId)?.model; return new Set(model ? Object.keys(reviewedModel(model).metrics) : []); };
+/** Open questions are settled by whatever this publication made available, whichever route it came through. */
+async function questionsAnsweredBy(req: any, sourceId: string, before: Set<string>) {
+  const model = sources.find((s) => s.id === sourceId)?.model;
+  if (model) await questions.published(sourceId, model, [...publishedNames(sourceId)].filter((name) => !before.has(name)), personOf(req));
+}
 app.post("/api/modeler/drafts/:id/publish", safe(async (req, res) => {
   const d = await readDraft(String(req.params.id));
   if (!d) return res.status(404).json({ error: `no draft "${req.params.id}"` });
@@ -889,8 +896,10 @@ app.post("/api/modeler/drafts/:id/publish", safe(async (req, res) => {
     // Extending a source: the base model file is never touched; the additions go to an extension merged over it.
     const target = sources.find((s) => s.id === d.proposal.extends);
     if (!target) return res.status(404).json({ error: `the source this draft extends, ${d.proposal.extends}, is no longer configured` });
+    const before = publishedNames(target.id);
     const path = await writeExtension(target.id, proposalToExtension(d.proposal, { by: identityOf(req)?.name ?? actorOf(req), at: new Date().toISOString() }));
     const reload = await hotReload();
+    await questionsAnsweredBy(req, target.id, before);
     const published: Draft = { ...d, publishedAt: new Date().toISOString(), sourceId: target.id, updatedAt: new Date().toISOString() };
     await writeDraft(published);
     const source = sources.find((s) => s.id === target.id);
@@ -1563,7 +1572,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> 
 
 const proposeMetricSchema = z.object({
   name: z.string().max(64), label: z.string().max(200), baseTable: z.string().max(128), expression: z.string().max(4000),
-  description: z.string().max(2000).optional(), filter: z.string().max(4000).nullable().optional(),
+  description: z.string().max(2000).optional(), filter: z.string().max(4000).nullable().optional(), questionId: z.string().max(100).optional(),
 }).strict();
 
 app.post("/api/sources/:sourceId/metrics", safe(async (req, res) => {
@@ -1584,7 +1593,9 @@ app.post("/api/sources/:sourceId/metrics", safe(async (req, res) => {
     reviewed: false, origin: { kind: "proposal", by: who, by_id: whoId, at } } } }));
   telemetry.log("audit.metric_proposed", { actor: whoId, source: source.id, metric: p.name, table: p.baseTable });
   await hotReload();
-  res.json({ metric: sources.find((s) => s.id === source.id)?.model?.metrics[p.name] ?? null });
+  const metric = sources.find((s) => s.id === source.id)?.model?.metrics[p.name] ?? null;
+  if (metric && p.questionId) await questions.drafted(source.id, p.questionId, metric, personOf(req));
+  res.json({ metric });
 }));
 
 app.post("/api/sources/:sourceId/metrics/:name/publish", safe(async (req, res) => {
@@ -1597,7 +1608,9 @@ app.post("/api/sources/:sourceId/metrics/:name/publish", safe(async (req, res) =
   await updateExtension(source.id, (ext) => ({ ...ext, metrics: { ...ext.metrics, [name]: { ...ext.metrics[name], reviewed: true, origin: { ...ext.metrics[name].origin!, published_by: who, published_at: at } } } }));
   telemetry.log("audit.metric_published", { actor: actorOf(req), source: source.id, metric: name });
   await hotReload();
-  res.json({ metric: sources.find((s) => s.id === source.id)?.model?.metrics[name] ?? null });
+  const model = sources.find((s) => s.id === source.id)?.model, metric = model?.metrics[name] ?? null;
+  if (model && metric) await questions.published(source.id, model, [name], personOf(req));
+  res.json({ metric });
 }));
 
 /** The proposer may withdraw an unpublished proposal; an administrator may remove any metric added in Canvas. */
@@ -1613,6 +1626,7 @@ app.delete("/api/sources/:sourceId/metrics/:name", safe(async (req, res) => {
   await updateExtension(source.id, (ext) => { const { [name]: _gone, ...rest } = ext.metrics; return { ...ext, metrics: rest }; });
   telemetry.log("audit.metric_removed", { actor: actorOf(req), source: source.id, metric: name, published: m.reviewed !== false });
   await hotReload();
+  await questions.removed(source.id, name);
   res.json({ ok: true, name });
 }));
 
@@ -1670,9 +1684,11 @@ app.post("/api/sources/:sourceId/connected/:dataset/publish", safe(async (req, r
   const issue = metricIssues(entry);
   if (issue) return res.status(400).json({ error: issue });
   overlay.tables[existing.dataset] = entry;
+  const before = publishedNames(source.id);
   await writeOverlay(source.id, overlay);
   telemetry.log("audit.connected_published", { actor: actorOf(req), source: source.id, dataset: existing.dataset, metrics: Object.keys(body.metrics).length, publishedMetrics: Object.keys(body.metrics).filter(name => body.metrics[name].reviewed), withdrawnMetrics: Object.keys(body.metrics).filter(name => !body.metrics[name].reviewed && existing.metrics[name].reviewed) });
   await hotReload();
+  await questionsAnsweredBy(req, source.id, before);
   res.json(summarize(entry));
 }));
 
@@ -2249,6 +2265,12 @@ function principalOf(req: any) {
   const id = auth.config.mode !== "local" ? identityOf(req)?.principal ?? "" : String(req.header("x-sc-principal") ?? "");
   return rls.principals[id] ?? null;
 }
+
+const personOf = (req: any) => {
+  const who = identityOf(req), principal = principalOf(req);
+  return who ? { id: who.id, name: who.name } : { id: `local:${principal?.id ?? "anonymous"}`, name: principal?.name ?? "Local user" };
+};
+const questions = mountQuestions(app, { safe, source: (req) => pick(req).id, model: modelOf, role: roleOf, person: personOf, remember: !isSandboxMode(), log: (event, data) => telemetry.log(event, data) });
 
 const chartActivity = mountChartActivity(app, { safe, auth, queryTimeoutMs: QUERY_TIMEOUT_MS, source: pick, sources: () => sources, principal: principalOf, rls: () => rls });
 
